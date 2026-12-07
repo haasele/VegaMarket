@@ -1,0 +1,149 @@
+package de.prospektkompass.server
+
+import at.favre.lib.crypto.bcrypt.BCrypt
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import de.prospektkompass.server.providers.DemoProvider
+import de.prospektkompass.server.providers.OfferProvider
+import de.prospektkompass.shared.*
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.auth.principal
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.*
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import java.util.Date
+
+private const val ISSUER = "prospekt-kompass"
+
+class ServerConfig(
+    val port: Int = System.getenv("PORT")?.toIntOrNull() ?: 8081,
+    val dbUrl: String = System.getenv("DB_URL") ?: "jdbc:sqlite:prospekt-kompass.db",
+    val jwtSecret: String = System.getenv("JWT_SECRET") ?: "dev-only-secret-change-me",
+    /** Komma-getrennte erlaubte Browser-Origins; im Dev-Modus localhost. */
+    val corsOrigins: List<String> = (System.getenv("CORS_ORIGINS") ?: "http://localhost:8080").split(',').map { it.trim() },
+)
+
+fun main() {
+    val config = ServerConfig()
+    if (config.jwtSecret == "dev-only-secret-change-me") {
+        println("WARNUNG: JWT_SECRET nicht gesetzt, nutze unsicheren Dev-Schlüssel.")
+    }
+    val providers: List<OfferProvider> = listOf(DemoProvider()) // TODO: echte Provider hier eintragen
+    val repo = OfferRepository(providers)
+    runBlocking { repo.start() }
+    embeddedServer(Netty, port = config.port) { module(config, repo, Db(config.dbUrl)) }.start(wait = true)
+}
+
+fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db) {
+    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
+    install(CORS) {
+        config.corsOrigins.forEach { allowHost(it.removePrefix("http://").removePrefix("https://"), listOf("http", "https")) }
+        allowHeader(HttpHeaders.ContentType)
+        allowHeader(HttpHeaders.Authorization)
+        allowMethod(HttpMethod.Put); allowMethod(HttpMethod.Delete); allowMethod(HttpMethod.Post)
+    }
+    install(StatusPages) {
+        exception<Throwable> { call, e ->
+            call.application.environment.log.error("Unbehandelter Fehler", e)
+            call.respond(HttpStatusCode.InternalServerError, ErrorResponse("Interner Fehler"))
+        }
+    }
+    val algorithm = Algorithm.HMAC256(config.jwtSecret)
+    install(Authentication) {
+        jwt("auth") {
+            verifier(JWT.require(algorithm).withIssuer(ISSUER).build())
+            validate { c -> c.payload.subject?.toLongOrNull()?.let { JWTPrincipal(c.payload) } }
+        }
+    }
+
+    fun token(userId: Long) = JWT.create().withIssuer(ISSUER).withSubject(userId.toString())
+        .withExpiresAt(Date(System.currentTimeMillis() + 30L * 24 * 3600 * 1000)).sign(algorithm)
+
+    routing {
+        route("/api") {
+            get("/health") { call.respond(mapOf("status" to "ok")) }
+
+            // Öffentlich: Gäste sehen Angebote und können Modi nutzen, aber nichts speichern.
+            get("/offers") {
+                val q = call.request.queryParameters
+                val mode = q["mode"]?.let { runCatching { ViewMode.valueOf(it) }.getOrNull() } ?: ViewMode.ALL
+                val unclear = q["showUnclear"] == "true"
+                val retailers = q["retailers"]?.split(',')?.mapNotNull { runCatching { Retailer.valueOf(it) }.getOrNull() }?.toSet().orEmpty()
+                val search = q["q"]?.trim()?.lowercase().orEmpty()
+
+                var list = repo.offers
+                if (retailers.isNotEmpty()) list = list.filter { it.retailer in retailers }
+                if (search.isNotEmpty()) list = list.filter { search in it.title.lowercase() || search in (it.brand ?: "").lowercase() }
+                val (visible, hidden) = ModeFilter.apply(list, mode, unclear)
+                call.respond(OffersResponse(visible, hidden, repo.generatedAt))
+            }
+
+            route("/auth") {
+                post("/register") {
+                    val req = call.receive<AuthRequest>()
+                    val email = req.email.trim().lowercase()
+                    if ('@' !in email || email.length > 254) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Ungültige E-Mail"))
+                    if (req.password.length < 8) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Passwort mindestens 8 Zeichen"))
+                    val hash = BCrypt.withDefaults().hashToString(12, req.password.toCharArray())
+                    val id = db.createUser(email, hash)
+                        ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("E-Mail bereits registriert"))
+                    call.respond(AuthResponse(token(id), email))
+                }
+                post("/login") {
+                    val req = call.receive<AuthRequest>()
+                    val email = req.email.trim().lowercase()
+                    val user = db.findUser(email)
+                    val ok = user != null && BCrypt.verifyer().verify(req.password.toCharArray(), user.passwordHash).verified
+                    if (!ok) return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("E-Mail oder Passwort falsch"))
+                    call.respond(AuthResponse(token(user!!.id), email))
+                }
+            }
+
+            // Nur eingeloggt: Persistenz
+            authenticate("auth") {
+                route("/me") {
+                    fun io.ktor.server.application.ApplicationCall.uid() = principal<JWTPrincipal>()!!.payload.subject.toLong()
+
+                    get("/profile") { call.respond(mapOf("email" to (db.userEmail(call.uid()) ?: ""))) }
+                    get("/settings") { call.respond(db.settings(call.uid())) }
+                    put("/settings") { db.saveSettings(call.uid(), call.receive<UserSettings>()); call.respond(HttpStatusCode.NoContent) }
+
+                    get("/favorites") { call.respond(db.favorites(call.uid())) }
+                    put("/favorites/{offerId}") { db.addFavorite(call.uid(), call.parameters["offerId"]!!); call.respond(HttpStatusCode.NoContent) }
+                    delete("/favorites/{offerId}") { db.removeFavorite(call.uid(), call.parameters["offerId"]!!); call.respond(HttpStatusCode.NoContent) }
+
+                    get("/shopping") { call.respond(db.shopping(call.uid())) }
+                    post("/shopping") {
+                        val n = call.receive<NewShoppingItem>()
+                        if (n.text.isBlank() || n.text.length > 255) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Ungültiger Text"))
+                        call.respond(HttpStatusCode.Created, db.addShopping(call.uid(), n.text.trim(), n.offerId))
+                    }
+                    post("/shopping/{id}/toggle") {
+                        val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("id"))
+                        call.respond(if (db.toggleShopping(call.uid(), id)) HttpStatusCode.NoContent else HttpStatusCode.NotFound)
+                    }
+                    delete("/shopping/{id}") {
+                        val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.BadRequest, ErrorResponse("id"))
+                        db.deleteShopping(call.uid(), id); call.respond(HttpStatusCode.NoContent)
+                    }
+                }
+            }
+        }
+    }
+}

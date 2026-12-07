@@ -1,0 +1,64 @@
+package de.prospektkompass.app
+
+import de.prospektkompass.shared.*
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.*
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
+
+class ApiException(message: String) : Exception(message)
+
+class Api(private val baseUrl: String, private val token: () -> String?) {
+    private val http = HttpClient {
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
+    }
+
+    private fun HttpRequestBuilder.auth() {
+        token()?.let { bearerAuth(it) }
+        contentType(ContentType.Application.Json)
+    }
+
+    private suspend fun HttpResponse.check(): HttpResponse {
+        if (!status.isSuccess()) {
+            val msg = runCatching { body<ErrorResponse>().error }.getOrNull() ?: "Fehler ${status.value}"
+            throw ApiException(msg)
+        }
+        return this
+    }
+
+    suspend fun offers(mode: ViewMode, retailers: Set<Retailer>, query: String, showUnclear: Boolean): OffersResponse =
+        http.get("$baseUrl/api/offers") {
+            parameter("mode", mode.name)
+            if (retailers.isNotEmpty()) parameter("retailers", retailers.joinToString(",") { it.name })
+            if (query.isNotBlank()) parameter("q", query)
+            parameter("showUnclear", showUnclear)
+        }.check().body()
+
+    suspend fun login(email: String, password: String): AuthResponse =
+        http.post("$baseUrl/api/auth/login") { contentType(ContentType.Application.Json); setBody(AuthRequest(email, password)) }.check().body()
+
+    suspend fun register(email: String, password: String): AuthResponse =
+        http.post("$baseUrl/api/auth/register") { contentType(ContentType.Application.Json); setBody(AuthRequest(email, password)) }.check().body()
+
+    suspend fun profileEmail(): String = http.get("$baseUrl/api/me/profile") { auth() }.check().body<Map<String, String>>()["email"].orEmpty()
+    suspend fun settings(): UserSettings = http.get("$baseUrl/api/me/settings") { auth() }.check().body()
+    suspend fun saveSettings(s: UserSettings) { http.put("$baseUrl/api/me/settings") { auth(); setBody(s) }.check() }
+
+    suspend fun favorites(): Set<String> = http.get("$baseUrl/api/me/favorites") { auth() }.check().body()
+    suspend fun setFavorite(offerId: String, on: Boolean) {
+        val url = "$baseUrl/api/me/favorites/$offerId"
+        (if (on) http.put(url) { auth() } else http.delete(url) { auth() }).check()
+    }
+
+    suspend fun shopping(): List<ShoppingItem> = http.get("$baseUrl/api/me/shopping") { auth() }.check().body()
+    suspend fun addShopping(text: String, offerId: String?): ShoppingItem =
+        http.post("$baseUrl/api/me/shopping") { auth(); setBody(NewShoppingItem(text, offerId)) }.check().body()
+    suspend fun toggleShopping(id: Long) { http.post("$baseUrl/api/me/shopping/$id/toggle") { auth() }.check() }
+    suspend fun deleteShopping(id: Long) { http.delete("$baseUrl/api/me/shopping/$id") { auth() }.check() }
+}
