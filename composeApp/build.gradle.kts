@@ -13,7 +13,7 @@ kotlin {
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
-        moduleName = "composeApp"
+        outputModuleName.set("composeApp")
         browser {
             commonWebpackConfig { outputFileName = "composeApp.js" }
         }
@@ -23,10 +23,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":shared"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(compose.ui)
+            implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.compose.get()}")
+            implementation("org.jetbrains.compose.foundation:foundation:${libs.versions.compose.get()}")
+            implementation("org.jetbrains.compose.material3:material3:1.10.0-alpha05")
+            implementation(libs.lucide)
+            implementation("org.jetbrains.compose.ui:ui:${libs.versions.compose.get()}")
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)
@@ -34,7 +35,7 @@ kotlin {
         }
         val desktopMain by getting {
             dependencies {
-                implementation(compose.desktop.currentOs)
+                implementation("org.jetbrains.compose.desktop:desktop-jvm:${libs.versions.compose.get()}")
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.ktor.client.cio)
             }
