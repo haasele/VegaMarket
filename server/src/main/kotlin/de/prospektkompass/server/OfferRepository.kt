@@ -19,6 +19,7 @@ class OfferRepository(
     private val providers: List<OfferProvider>,
     private val images: ImageResolver? = null,
     private val imageDelayMs: Long = 7_000, // Open Food Facts erlaubt nur wenige Suchen pro Minute
+    private val imageRetryMs: Long = 60_000,
 ) {
     private val log = LoggerFactory.getLogger(OfferRepository::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -72,13 +73,22 @@ class OfferRepository(
         val resolver = images ?: return
         enrichJob?.cancel()
         enrichJob = scope.launch {
-            for (o in offers.filter { it.imageUrl == null }) {
+            var failures = 0
+            while (failures < 5) {
+                val o = offers.firstOrNull { it.imageUrl == null && !imageCache.containsKey(imageKey(it.title, it.brand)) } ?: return@launch
                 val key = imageKey(o.title, o.brand)
-                if (imageCache.containsKey(key)) continue
-                val url = resolver.resolve(o.title, o.brand)
-                imageCache[key] = java.util.Optional.ofNullable(url)
-                if (url != null) offers = offers.map { if (imageKey(it.title, it.brand) == key) it.copy(imageUrl = url) else it }
-                delay(imageDelayMs)
+                try {
+                    val url = resolver.resolve(o.title, o.brand)
+                    imageCache[key] = java.util.Optional.ofNullable(url) // "nichts gefunden" ist ein gültiges Ergebnis
+                    if (url != null) offers = offers.map { if (imageKey(it.title, it.brand) == key) it.copy(imageUrl = url) else it }
+                    failures = 0
+                    delay(imageDelayMs)
+                } catch (e: ImageLookupException) {
+                    // Dienstfehler (503, Sperre …) NICHT als "kein Foto" merken – später erneut versuchen
+                    failures++
+                    log.warn("Bildsuche für '{}' fehlgeschlagen ({}), Versuch {}/5", o.title, e.message, failures)
+                    delay(imageRetryMs * failures)
+                }
             }
         }
     }

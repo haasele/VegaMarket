@@ -21,8 +21,11 @@ import java.time.Duration
 
 /** Findet zu einem Prospekt-Angebot ein passendes Produktfoto (oder null, wenn keins sicher passt). */
 interface ImageResolver {
+    /** @return Foto-URL, oder null, wenn nichts Passendes existiert. @throws ImageLookupException bei Dienstfehlern (nicht merken, später erneut versuchen). */
     suspend fun resolve(title: String, brand: String?): String?
 }
+
+class ImageLookupException(message: String) : Exception(message)
 
 /**
  * Sucht Produktfotos bei Open Food Facts (offene Daten, Bilder CC-BY-SA – Quellenangabe in der App nötig).
@@ -53,12 +56,16 @@ class OpenFoodFactsImageResolver(
             .timeout(Duration.ofSeconds(20)).GET().build()
         return try {
             val resp = withContext(Dispatchers.IO) { http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).await() }
-            if (resp.statusCode() != 200) { log.warn("OFF Status {} für '{}'", resp.statusCode(), title); return null }
-            pick(Json.parseToJsonElement(resp.body()).jsonObject["products"]?.jsonArray ?: JsonArray(emptyList()), words, brand)
+            if (resp.statusCode() != 200) throw ImageLookupException("Status ${resp.statusCode()}")
+            // Bei Überlast/Sperre liefert OFF mitunter HTML statt JSON – das ist ein Fehler, kein "nicht gefunden"
+            val json = try { Json.parseToJsonElement(resp.body()).jsonObject } catch (e: Exception) { throw ImageLookupException("keine JSON-Antwort") }
+            pick(json["products"]?.jsonArray ?: JsonArray(emptyList()), words, brand)
+        } catch (e: ImageLookupException) {
+            throw e
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.warn("Bildsuche für '{}' fehlgeschlagen: {}", title, e.message); null
+            throw ImageLookupException(e.message ?: e.javaClass.simpleName)
         }
     }
 
