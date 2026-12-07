@@ -27,6 +27,8 @@ kotlin {
             implementation("org.jetbrains.compose.foundation:foundation:${libs.versions.compose.get()}")
             implementation("org.jetbrains.compose.material3:material3:1.10.0-alpha05")
             implementation(libs.lucide)
+            implementation(libs.coil.compose)
+            implementation(libs.coil.network)
             implementation("org.jetbrains.compose.ui:ui:${libs.versions.compose.get()}")
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.ktor.client.core)

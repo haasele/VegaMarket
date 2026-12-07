@@ -15,13 +15,23 @@ import java.time.LocalDate
 import kotlin.time.Duration.Companion.hours
 
 /** Hält die aktuell gültigen, klassifizierten Angebote im Speicher und aktualisiert sie periodisch. */
-class OfferRepository(private val providers: List<OfferProvider>) {
+class OfferRepository(
+    private val providers: List<OfferProvider>,
+    private val images: ImageResolver? = null,
+    private val imageDelayMs: Long = 7_000, // Open Food Facts erlaubt nur wenige Suchen pro Minute
+) {
     private val log = LoggerFactory.getLogger(OfferRepository::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     var offers: List<Offer> = emptyList()
         private set
+
+    /** Gefundene Fotos je Angebotsschlüssel; null = nichts Passendes gefunden (nicht erneut suchen). */
+    private val imageCache = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<String>>()
+    private var enrichJob: kotlinx.coroutines.Job? = null
+
+    private fun imageKey(title: String, brand: String?) = "${title.lowercase()}|${brand?.lowercase().orEmpty()}"
 
     @Volatile
     var generatedAt: String = Instant.EPOCH.toString()
@@ -54,6 +64,23 @@ class OfferRepository(private val providers: List<OfferProvider>) {
         }
         offers = fresh.distinctBy { it.id }
         generatedAt = Instant.now().toString()
+        startImageLookup()
+    }
+
+    /** Sucht im Hintergrund Fotos für Angebote ohne Bild; die Angebote werden Stück für Stück aktualisiert. */
+    private fun startImageLookup() {
+        val resolver = images ?: return
+        enrichJob?.cancel()
+        enrichJob = scope.launch {
+            for (o in offers.filter { it.imageUrl == null }) {
+                val key = imageKey(o.title, o.brand)
+                if (imageCache.containsKey(key)) continue
+                val url = resolver.resolve(o.title, o.brand)
+                imageCache[key] = java.util.Optional.ofNullable(url)
+                if (url != null) offers = offers.map { if (imageKey(it.title, it.brand) == key) it.copy(imageUrl = url) else it }
+                delay(imageDelayMs)
+            }
+        }
     }
 
     private fun classify(r: RawOffer): Offer {
@@ -61,7 +88,8 @@ class OfferRepository(private val providers: List<OfferProvider>) {
         return Offer(
             id = r.id, retailer = r.retailer, title = r.title, description = r.description, brand = r.brand,
             priceCents = r.priceCents, originalPriceCents = r.originalPriceCents, unit = r.unit,
-            validFrom = r.validFrom, validTo = r.validTo, imageUrl = r.imageUrl, category = r.category,
+            validFrom = r.validFrom, validTo = r.validTo,
+            imageUrl = r.imageUrl ?: imageCache[imageKey(r.title, r.brand)]?.orElse(null), category = r.category,
             diet = c.diet, confidence = c.confidence, reason = c.reason,
         )
     }

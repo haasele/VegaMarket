@@ -45,7 +45,9 @@ fun main() {
         println("WARNUNG: JWT_SECRET nicht gesetzt, nutze unsicheren Dev-Schlüssel.")
     }
     val providers: List<OfferProvider> = listOf(DemoProvider()) // TODO: echte Provider hier eintragen
-    val repo = OfferRepository(providers)
+    // Produktfotos von Open Food Facts; mit IMAGE_LOOKUP=off abschaltbar
+    val resolver = if (System.getenv("IMAGE_LOOKUP") == "off") null else OpenFoodFactsImageResolver()
+    val repo = OfferRepository(providers, resolver)
     runBlocking { repo.start() }
     embeddedServer(Netty, port = config.port) { module(config, repo, Db(config.dbUrl)) }.start(wait = true)
 }

@@ -41,10 +41,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.*
 import de.prospektkompass.shared.*
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import kotlin.math.roundToInt
 
 @Composable
 fun App() = CozyTheme {
+    // Coil: Netzwerk-Fetcher (Ktor) und weiche Überblendung; läuft auf Web und Desktop gleich.
+    setSingletonImageLoaderFactory { ctx ->
+        ImageLoader.Builder(ctx).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
+    }
     val scope = rememberCoroutineScope()
     val model = remember { AppModel(scope) }
     var tab by remember { mutableStateOf(0) }
@@ -173,6 +185,12 @@ private fun modeIcon(m: ViewMode) = when (m) {
 
 @Composable
 private fun OffersScreen(model: AppModel) {
+    // Bilder der ersten Treffer vorab laden, damit sie beim Scrollen schon im Cache sind
+    val ctx = LocalPlatformContext.current
+    LaunchedEffect(model.offers) {
+        val loader = SingletonImageLoader.get(ctx)
+        model.offers.take(30).mapNotNull { it.imageUrl }.forEach { loader.enqueue(ImageRequest.Builder(ctx).data(it).build()) }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(280.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -324,10 +342,7 @@ private fun OfferCard(model: AppModel, o: Offer, index: Int, modifier: Modifier 
             ),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.size(92.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(style.content.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(offerIcon(o), null, tint = style.content, modifier = Modifier.size(44.dp)) }
+            OfferImage(o, style)
 
             Row(Modifier.align(Alignment.TopStart).padding(12.dp)) {
                 // Im Modus "Nur vegan" gibt es keine Kennzeichnung, weil ohnehin alles vegan ist.
@@ -369,6 +384,38 @@ private fun OfferCard(model: AppModel, o: Offer, index: Int, modifier: Modifier 
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OfferImage(o: Offer, style: DietStyle) {
+    // Die Illustration liegt immer darunter: sie ist Vorschau beim Laden und Ersatz bei fehlendem/defektem Foto.
+    Box(
+        Modifier.size(92.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(style.content.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) { Icon(offerIcon(o), null, tint = style.content, modifier = Modifier.size(44.dp)) }
+
+    val url = o.imageUrl ?: return
+    var loaded by remember(url) { mutableStateOf(false) }
+    val show by animateFloatAsState(if (loaded) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec())
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = show }, contentAlignment = Alignment.Center) {
+        Surface(
+            Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 12.dp), shape = MaterialTheme.shapes.large,
+            color = Color.White.copy(alpha = 0.92f),
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalPlatformContext.current).data(url).crossfade(true).build(),
+                contentDescription = o.title, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.padding(6.dp),
+                onSuccess = { loaded = true }, onError = { loaded = false },
+            )
+        }
+        // Lizenz (CC-BY-SA) verlangt Quellenangabe
+        Text(
+            "Foto: Open Food Facts", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 2.dp),
+        )
     }
 }
 
