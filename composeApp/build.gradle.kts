@@ -50,7 +50,7 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "de.prospektkompass.app.MainKt"
+        mainClass = "dev.haasele.veganmarket.app.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "VeganMarket"

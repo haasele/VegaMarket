@@ -5,7 +5,7 @@ plugins {
 }
 
 application {
-    mainClass.set("de.prospektkompass.server.ApplicationKt")
+    mainClass.set("dev.haasele.veganmarket.server.ApplicationKt")
 }
 
 kotlin { jvmToolchain(21) }
@@ -38,7 +38,7 @@ tasks.register<JavaExec>("importOff") {
     group = "application"
     description = "Importiert deutsche Produkte aus dem Open-Food-Facts-Dump in eine lokale SQLite-Datenbank"
     classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("de.prospektkompass.server.OffCatalogKt")
+    mainClass.set("dev.haasele.veganmarket.server.OffCatalogKt")
     args(
         (findProperty("offSource") as String?) ?: "",
         (findProperty("offDb") as String?) ?: "off-catalog.db",

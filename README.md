@@ -4,8 +4,9 @@ Aggregiert Supermarkt-Prospekte (EDEKA, REWE, Kaufland, PENNY, Lidl, Netto, ALDI
 **vegan / vegetarisch / tierisch / unklar / Non-Food** ein. Gäste können browsen und Modi nutzen; mit Login werden
 Einstellungen, Favoriten und Einkaufsliste gespeichert.
 
-> Hinweis: Der interne Code-Namespace (`de.prospektkompass`), der Datenbank-Dateiname (`prospekt-kompass.db`) und der JWT-Aussteller
-> heißen aus Kompatibilitätsgründen weiter so, damit bestehende Daten und Anmeldungen gültig bleiben. Sichtbar heißt das Projekt VeganMarket.
+> Namenskonvention: Paket/Namespace `dev.haasele.veganmarket`, Datenbankdatei `veganmarket.db` (eine vorhandene `prospekt-kompass.db` wird beim
+> Start automatisch umbenannt), Desktop-Einstellungen `veganmarket` (alte werden einmalig übernommen). Hinweis: Durch den neuen JWT-Aussteller
+> müssen sich angemeldete Nutzer einmal neu anmelden.
 
 ## Module
 - `shared`      – Kotlin Multiplatform: Datenmodelle, **DietClassifier**, **ModeFilter** (reines Kotlin, getestet)
