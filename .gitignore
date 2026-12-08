@@ -3,5 +3,4 @@ build/
 *.db
 .idea/
 local.properties
-kotlin-js-store/
 .kotlin/

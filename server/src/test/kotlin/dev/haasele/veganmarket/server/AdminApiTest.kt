@@ -15,7 +15,13 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class AdminApiTest {
-    private class Env(val client: io.ktor.client.HttpClient, val repo: OfferRepository, val admin: ProductAdmin)
+    private class Env(val client: io.ktor.client.HttpClient, val repo: OfferRepository, val admin: ProductAdmin, val db: Db) {
+        /** Admin-Konten lassen sich nicht öffentlich registrieren (nur per Bootstrap): hier direkt in der Datenbank anlegen. */
+        suspend fun admin(email: String = "admin@shop.de"): String {
+            if (db.findUser(email.lowercase()) == null) db.createUser(email.lowercase(), at.favre.lib.crypto.bcrypt.BCrypt.withDefaults().hashToString(4, "passwort123".toCharArray()))
+            return client.post("/api/auth/login") { contentType(ContentType.Application.Json); setBody(AuthRequest(email, "passwort123")) }.body<AuthResponse>().token
+        }
+    }
 
     private fun withApp(block: suspend ApplicationTestBuilder.(Env) -> Unit) = testApplication {
         val db = newTestDb("api")
@@ -23,7 +29,7 @@ class AdminApiTest {
         val admin = ProductAdmin(store, 3)
         val repo = OfferRepository(listOf(DemoProvider()), store = store, imageDelayMs = 0).also { runBlocking { it.refresh() } }
         application { module(ServerConfig(jwtSecret = "test", adminEmails = setOf("admin@shop.de"), reportThreshold = 3), repo, db, store, admin) }
-        block(Env(createClient { install(ContentNegotiation) { json() } }, repo, admin))
+        block(Env(createClient { install(ContentNegotiation) { json() } }, repo, admin, db))
     }
 
     private suspend fun io.ktor.client.HttpClient.register(email: String): String =
@@ -35,7 +41,7 @@ class AdminApiTest {
         assertEquals(HttpStatusCode.Forbidden, e.client.get("/api/admin/products") { bearerAuth(user) }.status)
         assertEquals(HttpStatusCode.Forbidden, e.client.delete("/api/admin/products/1") { bearerAuth(user) }.status)
         assertEquals(HttpStatusCode.Forbidden, e.client.post("/api/admin/products") { bearerAuth(user); contentType(ContentType.Application.Json); setBody(NewProduct("X")) }.status)
-        val admin = e.client.register("Admin@Shop.de") // Groß-/Kleinschreibung egal
+        val admin = e.admin("Admin@Shop.de") // Groß-/Kleinschreibung egal
         assertEquals(HttpStatusCode.OK, e.client.get("/api/admin/products") { bearerAuth(admin) }.status)
         assertEquals("admin@shop.de", e.client.get("/api/admin/me") { bearerAuth(admin) }.body<AdminMe>().email)
     }
@@ -49,7 +55,7 @@ class AdminApiTest {
     }
 
     @Test fun adminEditsAreAppliedToPublicOffersAndArchivingHidesThem() = withApp { e ->
-        val admin = e.client.register("admin@shop.de")
+        val admin = e.admin()
         val list = e.client.get("/api/admin/products?q=Haferdrink") { bearerAuth(admin) }.body<AdminProductList>()
         val pid = list.items.single().id
         // Umbenennen + Einstufung ändern -> sofort in /api/offers
@@ -73,7 +79,7 @@ class AdminApiTest {
         val pid = e.client.get("/api/offers").body<OffersResponse>().offers.first().productId!!
         val rep = ReportRequest(ReportType.WRONG_PRICE, suggestedPriceCents = 99)
         assertEquals(HttpStatusCode.Unauthorized, e.client.post("/api/products/$pid/reports") { contentType(ContentType.Application.Json); setBody(rep) }.status)
-        val admin = e.client.register("admin@shop.de")
+        val admin = e.admin()
         val users = (1..3).map { e.client.register("u$it@shop.de") }
         users.take(2).forEach { t ->
             assertEquals(HttpStatusCode.Created, e.client.post("/api/products/$pid/reports") { bearerAuth(t); contentType(ContentType.Application.Json); setBody(rep) }.status)
@@ -99,7 +105,7 @@ class AdminApiTest {
     }
 
     @Test fun adminErrorsComeAsCodes() = withApp { e ->
-        val admin = e.client.register("admin@shop.de")
+        val admin = e.admin()
         val r = e.client.post("/api/admin/products") { bearerAuth(admin); contentType(ContentType.Application.Json); setBody(NewProduct("X", ean = "123")) }
         assertEquals(HttpStatusCode.BadRequest, r.status); assertEquals("invalid_ean", r.body<ErrorResponse>().code)
         assertEquals(HttpStatusCode.NotFound, e.client.get("/api/admin/products/424242") { bearerAuth(admin) }.status)
@@ -114,7 +120,7 @@ class AdminApiTest {
     }
 
     @Test fun mergeRouteRequiresAdminAndRewiresOffers() = withApp { e ->
-        val user = e.client.register("normal@shop.de"); val admin = e.client.register("admin@shop.de")
+        val user = e.client.register("normal@shop.de"); val admin = e.admin()
         val offers = e.client.get("/api/offers").body<OffersResponse>().offers
         val src = offers.first { it.title == "Spaghetti" }.productId!!; val target = offers.first { it.title == "Basmati Reis" }.productId!!
         assertEquals(HttpStatusCode.Forbidden, e.client.post("/api/admin/products/$src/merge") { bearerAuth(user); contentType(ContentType.Application.Json); setBody(MergeRequest(target)) }.status)

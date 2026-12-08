@@ -9,6 +9,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -37,8 +44,24 @@ fun SettingsScreen(model: AppModel) {
                     if (model.loggedIn) {
                         Text(s.settingsSignedInAs(model.email ?: ""), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(s.settingsSyncedText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        var dialog by remember { mutableStateOf<AccountDialog?>(null) }
                         OutlinedButton(onClick = model::logout, shapes = ButtonDefaults.shapes()) {
                             Icon(Lucide.LogOut, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(s.signOut)
+                        }
+                        OutlinedButton(onClick = { dialog = AccountDialog.PASSWORD }, shapes = ButtonDefaults.shapes()) {
+                            Icon(Lucide.KeyRound, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(s.changePassword)
+                        }
+                        OutlinedButton(onClick = model::logoutEverywhere, shapes = ButtonDefaults.shapes()) {
+                            Icon(Lucide.MonitorOff, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(s.logoutEverywhere)
+                        }
+                        Text(s.logoutEverywhereHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        TextButton(onClick = { dialog = AccountDialog.DELETE }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                            Icon(Lucide.Trash2, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(s.deleteAccount)
+                        }
+                        when (dialog) {
+                            AccountDialog.PASSWORD -> PasswordDialog(model) { dialog = null }
+                            AccountDialog.DELETE -> DeleteAccountDialog(model) { dialog = null }
+                            null -> {}
                         }
                     } else {
                         Text(s.settingsGuestText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -88,6 +111,64 @@ fun SettingsScreen(model: AppModel) {
             }
         }
     }
+}
+
+private enum class AccountDialog { PASSWORD, DELETE }
+
+@Composable
+private fun PasswordDialog(model: AppModel, onDone: () -> Unit) {
+    val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<UiError?>(null) }
+    var done by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDone, shape = MaterialTheme.shapes.extraLarge,
+        icon = { Icon(Lucide.KeyRound, null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text(s.changePassword) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (done) { Text(s.passwordChanged); return@Column }
+                OutlinedTextField(current, { current = it }, label = { Text(s.currentPassword) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(new, { new = it }, label = { Text(s.newPassword) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+                error?.let { Text(s.errorText(it), color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            if (done) Button(onClick = onDone, shapes = ButtonDefaults.shapes()) { Text(s.close) }
+            else Button(onClick = { scope.launch { error = model.changePassword(current, new); if (error == null) done = true } }, shapes = ButtonDefaults.shapes(), enabled = current.isNotEmpty() && new.isNotEmpty()) { Text(s.save) }
+        },
+        dismissButton = { if (!done) TextButton(onClick = onDone) { Text(s.cancel) } },
+    )
+}
+
+@Composable
+private fun DeleteAccountDialog(model: AppModel, onDone: () -> Unit) {
+    val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<UiError?>(null) }
+    AlertDialog(
+        onDismissRequest = onDone, shape = MaterialTheme.shapes.extraLarge,
+        icon = { Icon(Lucide.TriangleAlert, null, tint = MaterialTheme.colorScheme.error) },
+        title = { Text(s.deleteAccount) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(s.deleteAccountWarning, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(password, { password = it }, label = { Text(s.password) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+                error?.let { Text(s.errorText(it), color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { scope.launch { error = model.deleteAccount(password); if (error == null) onDone() } },
+                enabled = password.isNotEmpty(), shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+            ) { Text(s.deleteAccountConfirm) }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text(s.cancel) } },
+    )
 }
 
 @Composable

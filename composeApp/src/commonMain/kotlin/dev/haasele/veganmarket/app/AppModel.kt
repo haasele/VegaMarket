@@ -53,8 +53,11 @@ class AppModel(private val scope: CoroutineScope) {
         }
     }
 
-    private fun uiError(e: Throwable): UiError =
-        if (e is ApiException) UiError(UiError.Kind.API, e.code, e.message) else UiError(UiError.Kind.GENERIC, detail = e.message)
+    private fun uiError(e: Throwable): UiError {
+        // Token widerrufen/abgelaufen (z. B. Passwort woanders geändert): lokal abmelden statt ständig Fehler zu zeigen
+        if (e is ApiException && e.status == 401 && token != null) { token = null; saveToken(null); email = null; favorites = emptySet(); shopping.clear(); loadLocalSettings() }
+        return if (e is ApiException) UiError(UiError.Kind.API, e.code, e.message) else UiError(UiError.Kind.GENERIC, detail = e.message)
+    }
 
     // ---- Angebote
 
@@ -150,6 +153,19 @@ class AppModel(private val scope: CoroutineScope) {
             }
         }
     }
+
+    /** @return null bei Erfolg, sonst der Fehler. */
+    suspend fun changePassword(current: String, new: String): UiError? = try {
+        val r = api.changePassword(current, new); token = r.token; saveToken(r.token); null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { uiError(e) }
+
+    /** Auf allen Geräten abmelden (auch hier). */
+    fun logoutEverywhere() { scope.launch { runCatching { api.logoutEverywhere() }; logout() } }
+
+    /** Konto endgültig löschen (mit Passwort bestätigt). @return null bei Erfolg. */
+    suspend fun deleteAccount(password: String): UiError? = try {
+        api.deleteAccount(password); logout(); showSettings = false; null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { uiError(e) }
 
     fun logout() {
         token = null; saveToken(null); email = null

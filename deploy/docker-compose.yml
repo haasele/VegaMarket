@@ -1,0 +1,21 @@
+# Betrieb mit automatischem HTTPS (Caddy holt und erneuert das Zertifikat).  Start:  docker compose --env-file .env up -d --build
+# HINWEIS: nicht getestet (bei der Erstellung stand kein Docker-Dienst zur Verfügung).
+services:
+  app:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    volumes: ["appdata:/data"]
+    expose: ["8081"]            # nur intern; von außen ist nur Caddy erreichbar
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: [DOMAIN]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
+    depends_on: [app]
+volumes: { appdata: {}, caddy_data: {}, caddy_config: {} }

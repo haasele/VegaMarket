@@ -1,0 +1,7 @@
+build/
+.gradle/
+.git/
+*.db
+deploy/.env
+.idea/
+.kotlin/

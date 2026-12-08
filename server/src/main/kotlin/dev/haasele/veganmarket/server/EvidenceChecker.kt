@@ -3,49 +3,58 @@ package dev.haasele.veganmarket.server
 import dev.haasele.veganmarket.shared.EvidenceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.InetAddress
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.time.Duration
 
 /** Holt den Text einer Webseite (oder null). Austauschbar für Tests. */
 fun interface PageFetcher { suspend fun fetch(url: String): String? }
 
 /**
- * Holt Seiten sicher: nur https, keine privaten/lokalen Adressen (Schutz vor SSRF, denn die URLs stammen von einer KI),
- * begrenzte Größe und Weiterleitungen, kurze Timeouts.
+ * Holt Seiten sicher (die URLs stammen von einer KI bzw. aus Webseiten):
+ *  - nur https auf Port 443, keine Zugangsdaten in der URL ([SsrfGuard.isAllowedUrl]),
+ *  - die Verbindung geht nur an öffentliche IPs: geprüft wird genau die Adresse, zu der verbunden wird (kein DNS-Rebinding),
+ *  - Weiterleitungen werden einzeln neu geprüft (höchstens 3), nur HTML/Text, höchstens 2 MB, kurze Timeouts.
+ * Hinweis: Läuft der Server hinter einem ausgehenden HTTP-Proxy, löst der Proxy Namen auf; dann muss er selbst private Ziele sperren.
  */
 class SafePageFetcher : PageFetcher {
-    private val http = HttpClient.newBuilder().proxy(java.net.ProxySelector.getDefault())
-        .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).build()
+    private val guardedDns = object : okhttp3.Dns {
+        override fun lookup(hostname: String): List<java.net.InetAddress> {
+            val all = okhttp3.Dns.SYSTEM.lookup(hostname)
+            if (all.isEmpty() || all.any { !SsrfGuard.isPublic(it) }) throw java.net.UnknownHostException("Ziel nicht öffentlich: $hostname")
+            return all
+        }
+    }
+    private val client = okhttp3.OkHttpClient.Builder().dns(guardedDns).followRedirects(false).followSslRedirects(false)
+        .connectTimeout(Duration.ofSeconds(10)).readTimeout(Duration.ofSeconds(20)).callTimeout(Duration.ofSeconds(30)).build()
 
     override suspend fun fetch(url: String): String? = withContext(Dispatchers.IO) {
         var current = url
         repeat(4) {
-            if (!isSafe(current)) return@withContext null
-            val req = HttpRequest.newBuilder(URI.create(current)).timeout(Duration.ofSeconds(20))
-                .header("User-Agent", "VeganMarket-Verifier/0.1").header("Accept", "text/html,text/plain").GET().build()
-            val resp = try { http.send(req, HttpResponse.BodyHandlers.ofInputStream()) } catch (e: Exception) { return@withContext null }
-            val code = resp.statusCode()
-            if (code in 300..399) {
-                val loc = resp.headers().firstValue("location").orElse(null) ?: return@withContext null
-                current = URI.create(current).resolve(loc).toString(); resp.body().close(); return@repeat
+            if (!SsrfGuard.isAllowedUrl(current)) return@withContext null
+            val req = okhttp3.Request.Builder().url(current).header("User-Agent", "VeganMarket-Verifier/0.1").header("Accept", "text/html,text/plain").get().build()
+            val resp = try { client.newCall(req).execute() } catch (e: java.io.IOException) { return@withContext null }
+            resp.use { r ->
+                if (r.code in 300..399) {
+                    val loc = r.header("Location") ?: return@withContext null
+                    current = try { URI(current).resolve(loc).toString() } catch (e: Exception) { return@withContext null }
+                    return@repeat
+                }
+                if (!r.isSuccessful) return@withContext null
+                val type = r.header("Content-Type")?.lowercase().orEmpty()
+                if (!(type.startsWith("text/html") || type.startsWith("text/plain") || type.startsWith("application/xhtml"))) return@withContext null
+                val body = r.body ?: return@withContext null
+                if (body.contentLength() > 8_000_000) return@withContext null
+                val src = body.source(); src.request(MAX_BYTES + 1)
+                return@withContext src.buffer.readUtf8(minOf(src.buffer.size, MAX_BYTES))
             }
-            if (code != 200) { resp.body().close(); return@withContext null }
-            return@withContext resp.body().use { it.readNBytes(2_000_000).toString(Charsets.UTF_8) }
         }
         null
     }
 
     companion object {
-        fun isSafe(url: String): Boolean = try {
-            val u = URI.create(url)
-            u.scheme == "https" && u.host != null && InetAddress.getAllByName(u.host).none {
-                it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isSiteLocalAddress || it.isMulticastAddress
-            }
-        } catch (e: Exception) { false }
+        private const val MAX_BYTES = 2_000_000L
+        /** Formale Prüfung ohne Netzwerkzugriff. */
+        fun isSafe(url: String): Boolean = SsrfGuard.isAllowedUrl(url)
     }
 }
 

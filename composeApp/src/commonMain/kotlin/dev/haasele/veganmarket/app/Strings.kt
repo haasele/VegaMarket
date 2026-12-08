@@ -142,6 +142,17 @@ interface S {
     val settingsAbout: String
     val aboutText: String
     val close: String
+    // Konto-Verwaltung
+    val changePassword: String
+    val password: String
+    val currentPassword: String
+    val newPassword: String
+    val logoutEverywhere: String
+    val logoutEverywhereHint: String
+    val deleteAccount: String
+    val deleteAccountWarning: String
+    val deleteAccountConfirm: String
+    val passwordChanged: String
 }
 
 private fun errorCommon(e: UiError, de: Boolean): String? = when (e.code) {
@@ -157,6 +168,12 @@ private fun errorCommon(e: UiError, de: Boolean): String? = when (e.code) {
     "text_required" -> if (de) "Bitte beschreibe kurz, was nicht stimmt" else "Please describe briefly what is wrong"
     "text_too_long" -> if (de) "Der Text ist zu lang (max. 500 Zeichen)" else "The text is too long (max. 500 characters)"
     "rate_limited" -> if (de) "Zu viele Meldungen heute – bitte morgen wieder" else "Too many reports today – please try again tomorrow"
+    "too_many_requests" -> if (de) "Zu viele Versuche – bitte warte ein paar Minuten" else "Too many attempts – please wait a few minutes"
+    "password_long" -> if (de) "Das Passwort ist zu lang (höchstens 72 Bytes)" else "The password is too long (at most 72 bytes)"
+    "limit_reached" -> if (de) "Obergrenze erreicht" else "Limit reached"
+    "payload_too_large" -> if (de) "Die Eingabe ist zu groß" else "The input is too large"
+    "bad_request" -> if (de) "Ungültige Anfrage" else "Invalid request"
+    "unauthorized" -> if (de) "Bitte melde dich erneut an" else "Please sign in again"
     "internal" -> if (de) "Interner Fehler – bitte später erneut versuchen" else "Internal error – please try again later"
     else -> null
 }
@@ -296,6 +313,16 @@ object EnglishStrings : S {
     override val settingsAbout = "About"
     override val aboutText = "Classifications come from product titles, ingredient lists (Open Food Facts) and vegan seals, and can be verified by an AI check with cited sources. They are guidance, not a guarantee – please check the package if in doubt."
     override val close = "Close"
+    override val changePassword = "Change password"
+    override val password = "Password"
+    override val currentPassword = "Current password"
+    override val newPassword = "New password (min. 8 characters)"
+    override val logoutEverywhere = "Sign out on all devices"
+    override val logoutEverywhereHint = "Ends every session, including this one."
+    override val deleteAccount = "Delete account"
+    override val deleteAccountWarning = "This permanently deletes your account, favorites, shopping list and reports. It cannot be undone."
+    override val deleteAccountConfirm = "Delete permanently"
+    override val passwordChanged = "Password changed. Other devices were signed out."
 }
 
 object GermanStrings : S {
@@ -432,4 +459,14 @@ object GermanStrings : S {
     override val settingsAbout = "Über die App"
     override val aboutText = "Einstufungen stammen aus Produkttiteln, Zutatenlisten (Open Food Facts) und Vegan-Siegeln und können per KI-Prüfung mit Quellenbelegen verifiziert werden. Sie sind eine Orientierung, keine Garantie – im Zweifel bitte die Packung prüfen."
     override val close = "Schließen"
+    override val changePassword = "Passwort ändern"
+    override val password = "Passwort"
+    override val currentPassword = "Aktuelles Passwort"
+    override val newPassword = "Neues Passwort (mind. 8 Zeichen)"
+    override val logoutEverywhere = "Auf allen Geräten abmelden"
+    override val logoutEverywhereHint = "Beendet jede Sitzung, auch diese."
+    override val deleteAccount = "Konto löschen"
+    override val deleteAccountWarning = "Löscht dein Konto, Favoriten, Einkaufsliste und Meldungen endgültig. Das lässt sich nicht rückgängig machen."
+    override val deleteAccountConfirm = "Endgültig löschen"
+    override val passwordChanged = "Passwort geändert. Andere Geräte wurden abgemeldet."
 }

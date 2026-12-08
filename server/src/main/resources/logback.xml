@@ -2,5 +2,7 @@
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder><pattern>%d{HH:mm:ss.SSS} %-5level %logger{20} - %msg%n</pattern></encoder>
     </appender>
+    <!-- SQL-Statements (mit Werten wie E-Mail-Adressen/Hashes) nie protokollieren, auch nicht bei DEBUG im Root -->
+    <logger name="Exposed" level="WARN"/>
     <root level="INFO"><appender-ref ref="STDOUT"/></root>
 </configuration>

@@ -12,7 +12,7 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
-class ApiException(message: String, val code: String? = null) : Exception(message)
+class ApiException(message: String, val code: String? = null, val status: Int = 0) : Exception(message)
 
 class Api(private val baseUrl: String, private val token: () -> String?) {
     private val http = HttpClient {
@@ -27,7 +27,7 @@ class Api(private val baseUrl: String, private val token: () -> String?) {
     private suspend fun HttpResponse.check(): HttpResponse {
         if (!status.isSuccess()) {
             val err = runCatching { body<ErrorResponse>() }.getOrNull()
-            throw ApiException(err?.error ?: "HTTP ${status.value}", err?.code)
+            throw ApiException(err?.error ?: "HTTP ${status.value}", err?.code, status.value)
         }
         return this
     }
@@ -45,6 +45,14 @@ class Api(private val baseUrl: String, private val token: () -> String?) {
     /** @return true, wenn eine frühere Meldung aktualisiert wurde (201 = neu, 200 = aktualisiert). */
     suspend fun report(productId: Long, r: ReportRequest): Boolean =
         http.post("$baseUrl/api/products/$productId/reports") { auth(); setBody(r) }.check().status.value == 200
+
+    /** Passwort ändern: alle anderen Geräte werden abgemeldet, dieses bekommt ein neues Token. */
+    suspend fun changePassword(current: String, new: String): AuthResponse =
+        http.post("$baseUrl/api/me/password") { auth(); setBody(ChangePasswordRequest(current, new)) }.check().body()
+
+    suspend fun logoutEverywhere() { http.post("$baseUrl/api/me/logout-all") { auth() }.check() }
+
+    suspend fun deleteAccount(password: String) { http.delete("$baseUrl/api/me") { auth(); setBody(DeleteAccountRequest(password)) }.check() }
 
     suspend fun login(email: String, password: String): AuthResponse =
         http.post("$baseUrl/api/auth/login") { contentType(ContentType.Application.Json); setBody(AuthRequest(email, password)) }.check().body()

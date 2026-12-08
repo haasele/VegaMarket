@@ -19,6 +19,7 @@ import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.jwt.jwt
 import io.ktor.server.auth.principal
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.engine.connector
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
@@ -27,6 +28,18 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.http.content.staticResources
 import io.ktor.server.routing.*
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.http.content.staticFiles
+import io.ktor.server.plugins.bodylimit.RequestBodyLimit
+import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.defaultheaders.DefaultHeaders
+import io.ktor.server.response.header
+import io.ktor.server.response.respondText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import java.util.Date
@@ -43,23 +56,51 @@ internal fun defaultDbUrl(dir: java.io.File = java.io.File(".")): String {
     return "jdbc:sqlite:" + (if (dir.path == ".") "veganmarket.db" else current.path)
 }
 
+/** Grenzen gegen Missbrauch (Anfragen pro Zeitfenster). */
+class RateLimits(
+    val apiPerIpPerMinute: Int = 600,
+    val loginFailuresPerIp: Int = 20, val loginFailuresPerIpWindowMs: Long = 10 * 60_000,
+    val loginFailuresPerEmail: Int = 8, val loginFailuresPerEmailWindowMs: Long = 15 * 60_000,
+    val registrationsPerIpPerHour: Int = 5,
+    val passwordChangesPerHour: Int = 5,
+)
+
 class ServerConfig(
     val port: Int = System.getenv("PORT")?.toIntOrNull() ?: 8081,
+    val host: String = System.getenv("HOST") ?: "0.0.0.0",
     val dbUrl: String = System.getenv("DB_URL") ?: defaultDbUrl(),
-    val jwtSecret: String = System.getenv("JWT_SECRET") ?: "dev-only-secret-change-me",
-    /** Komma-getrennte erlaubte Browser-Origins; im Dev-Modus localhost. */
-    val corsOrigins: List<String> = (System.getenv("CORS_ORIGINS") ?: "http://localhost:8080").split(',').map { it.trim() },
+    val jwtSecret: String = System.getenv("JWT_SECRET") ?: ConfigCheck.DEV_SECRET,
+    /** Komma-getrennte erlaubte Browser-Origins (nur nötig, wenn die Web-App von einer anderen Adresse kommt als die API). */
+    val corsOrigins: List<String> = (System.getenv("CORS_ORIGINS") ?: "http://localhost:8080").split(',').map { it.trim() }.filter { it.isNotEmpty() },
     /** E-Mail-Adressen mit Admin-Rechten (kommagetrennt, ADMIN_EMAILS). Nur per Konfiguration, nie per Datenbank/Anfrage. */
     val adminEmails: Set<String> = (System.getenv("ADMIN_EMAILS") ?: "").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet(),
+    /** Startpasswort für Admin-Konten, die noch nicht existieren (öffentlich lässt sich eine Admin-Adresse nicht registrieren). */
+    val adminInitialPassword: String? = System.getenv("ADMIN_INITIAL_PASSWORD")?.takeIf { it.isNotEmpty() },
     /** Ab so vielen verschiedenen Nutzern mit offener Meldung erscheint ein Produkt in der Admin-Warteschlange. */
     val reportThreshold: Int = System.getenv("REPORT_THRESHOLD")?.toIntOrNull()?.coerceAtLeast(1) ?: ReportRules.DEFAULT_THRESHOLD,
+    /** Entwicklungsmodus: erlaubt den Standard-Schlüssel und localhost-CORS. Niemals im Internet betreiben. */
+    val devMode: Boolean = System.getenv("DEV_MODE") == "true",
+    /** Server steht hinter einem Reverse-Proxy (TLS-Terminierung): Client-IP aus X-Forwarded-For lesen. */
+    val trustProxy: Boolean = System.getenv("TRUST_PROXY") == "true",
+    /** HSTS senden (nur sinnvoll, wenn die Seite über HTTPS ausgeliefert wird). */
+    val hsts: Boolean = System.getenv("HSTS")?.let { it == "true" } ?: (System.getenv("DEV_MODE") != "true"),
+    /** Verzeichnis mit dem Web-App-Build (`:composeApp:wasmJsBrowserDistribution`), wird unter / ausgeliefert. */
+    val webDir: String? = System.getenv("WEB_DIR")?.takeIf { it.isNotBlank() },
+    val limits: RateLimits = RateLimits(),
 )
 
 fun main() {
     val config = ServerConfig()
-    if (config.jwtSecret == "dev-only-secret-change-me") {
-        println("WARNUNG: JWT_SECRET nicht gesetzt, nutze unsicheren Dev-Schlüssel.")
+    // Sicherheitsprüfung vor dem Start: im Produktionsmodus keine unsicheren Standardwerte
+    val problems = ConfigCheck.problems(config)
+    if (problems.isNotEmpty()) {
+        if (!config.devMode) {
+            System.err.println("FEHLER: unsichere Konfiguration – Start abgebrochen:\n" + problems.joinToString("\n") { " - $it" } + "\n(Nur für lokale Entwicklung: DEV_MODE=true)")
+            kotlin.system.exitProcess(1)
+        }
+        problems.forEach { println("WARNUNG (DEV_MODE): $it") }
     }
+    ConfigCheck.warnings(config).forEach { println("Hinweis: $it") }
     val providers: List<OfferProvider> = listOf(DemoProvider()) // TODO: echte Provider hier eintragen
     // Produktfotos von Open Food Facts; mit IMAGE_LOOKUP=off abschaltbar
     // Bevorzugt der lokale Katalog (OFF_DB, per `gradle :server:importOff` erzeugt): offline, ohne Rate-Limit.
@@ -71,6 +112,8 @@ fun main() {
         else -> OpenFoodFactsImageResolver().also { println("Bildsuche: Online-API (lokalen Katalog mit :server:importOff anlegen)") }
     }
     val db = Db(config.dbUrl)
+    restrictDbFilePermissions(config.dbUrl)
+    bootstrapAdmins(db, config)
     val store = ProductStore() // eigene Produktdatenbank (Stammdaten, Prüfstatus, Preis-Historie)
     val repo = OfferRepository(providers, resolver, local, store, imageDelayMs = if (local != null) 0 else 7_000)
     runBlocking { repo.start() }
@@ -81,7 +124,36 @@ fun main() {
 
     val admin = ProductAdmin(store, config.reportThreshold)
     if (config.adminEmails.isEmpty()) println("Admin-Panel gesperrt: ADMIN_EMAILS nicht gesetzt") else println("Admin-Panel: /admin (${config.adminEmails.size} Admin-Konto/-Konten)")
-    embeddedServer(Netty, port = config.port) { module(config, repo, db, store, admin, verification) }.start(wait = true)
+    embeddedServer(Netty, configure = {
+        connector { port = config.port; host = config.host }
+        // Schutz vor langsamen/übergroßen Anfragen (Slowloris, riesige Header)
+        requestReadTimeoutSeconds = 30; responseWriteTimeoutSeconds = 60
+        maxInitialLineLength = 4096; maxHeaderSize = 16 * 1024
+    }, module = { module(config, repo, db, store, admin, verification) }).start(wait = true)
+}
+
+/** Datenbankdatei nur für den Server-Benutzer lesbar machen (enthält Passwort-Hashes, E-Mail-Adressen). */
+internal fun restrictDbFilePermissions(dbUrl: String) {
+    val path = dbUrl.removePrefix("jdbc:sqlite:").substringBefore('?').takeIf { dbUrl.startsWith("jdbc:sqlite:") && !it.startsWith(":") && !it.startsWith("file:") } ?: return
+    runCatching { java.nio.file.Files.setPosixFilePermissions(java.nio.file.Paths.get(path), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")) }
+}
+
+private const val AUDIENCE = "veganmarket-app"
+private val bcryptPermits = Semaphore(4) // bcrypt ist absichtlich teuer: parallele Hashes begrenzen (CPU-DoS)
+private val DUMMY_HASH: String by lazy { BCrypt.withDefaults().hashToString(12, "dummy-password-for-timing".toCharArray()) }
+
+private suspend fun hashPassword(pw: String): String = bcryptPermits.withPermit { withContext(Dispatchers.Default) { BCrypt.withDefaults().hashToString(12, pw.toCharArray()) } }
+private suspend fun verifyPassword(pw: String, hash: String): Boolean =
+    bcryptPermits.withPermit { withContext(Dispatchers.Default) { BCrypt.verifyer().verify(pw.toCharArray(), hash).verified } }
+
+/** Legt fehlende Admin-Konten mit ADMIN_INITIAL_PASSWORD an. Admin-Adressen lassen sich öffentlich nicht registrieren (sonst könnte jemand sie vor dem Admin belegen). */
+fun bootstrapAdmins(db: Db, config: ServerConfig) {
+    val pw = config.adminInitialPassword ?: return
+    PasswordPolicy.validate(pw)?.let { println("FEHLER: ADMIN_INITIAL_PASSWORD ungültig ($it) – Admin-Konten nicht angelegt."); return }
+    for (email in config.adminEmails) if (db.findUser(email) == null) {
+        db.createUser(email, BCrypt.withDefaults().hashToString(12, pw.toCharArray()))
+        println("Admin-Konto $email angelegt. Bitte nach der ersten Anmeldung das Passwort ändern und ADMIN_INITIAL_PASSWORD entfernen.")
+    }
 }
 
 /** Liest VERIFY_BASE_URL/VERIFY_API_KEY/VERIFY_MODEL (Fallback OPENAI_BASE_URL/OPENAI_API_KEY) und eine Websuche (SEARXNG_URL oder BRAVE_API_KEY). */
@@ -103,6 +175,17 @@ fun buildVerification(store: ProductStore, repo: OfferRepository): VerificationS
 
 fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, store: ProductStore? = null, admin: ProductAdmin? = null, verification: VerificationService? = null) {
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
+    // Sicherheits-Header für alle Antworten
+    install(DefaultHeaders) {
+        header("X-Content-Type-Options", "nosniff")
+        header("Referrer-Policy", "no-referrer")
+        header("X-Frame-Options", "DENY")
+        header("Cross-Origin-Opener-Policy", "same-origin")
+        header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+        if (config.hsts) header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    }
+    // Anfragen über 128 KB werden abgewiesen (die größten legitimen Bodys sind Zutatenlisten/Meldungen)
+    install(RequestBodyLimit) { bodyLimit { 128 * 1024 } }
     install(CORS) {
         config.corsOrigins.forEach { allowHost(it.removePrefix("http://").removePrefix("https://"), listOf("http", "https")) }
         allowHeader(HttpHeaders.ContentType)
@@ -111,6 +194,9 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
     }
     install(StatusPages) {
         exception<AdminException> { call, e -> call.respond(HttpStatusCode.fromValue(e.status), ErrorResponse(e.code.replace('_', ' '), e.code)) }
+        exception<PayloadTooLargeException> { call, _ -> call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("Request too large", "payload_too_large")) }
+        // Kaputtes JSON/falsche Typen sind ein Fehler des Aufrufers (400), kein Serverfehler
+        exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ErrorResponse("Bad request", "bad_request")) }
         exception<Throwable> { call, e ->
             call.application.environment.log.error("Unbehandelter Fehler", e)
             call.respond(HttpStatusCode.InternalServerError, ErrorResponse("Internal error", "internal"))
@@ -119,26 +205,64 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
     val algorithm = Algorithm.HMAC256(config.jwtSecret)
     install(Authentication) {
         jwt("auth") {
-            verifier(JWT.require(algorithm).withIssuer(ISSUER).build())
-            validate { c -> c.payload.subject?.toLongOrNull()?.let { JWTPrincipal(c.payload) } }
+            verifier(JWT.require(algorithm).withIssuer(ISSUER).withAudience(AUDIENCE).build())
+            validate { c ->
+                val uid = c.payload.subject?.toLongOrNull() ?: return@validate null
+                // Token ist nur gültig, solange die Token-Version des Kontos passt (Passwortwechsel/"überall abmelden"/Löschen widerrufen sie)
+                val tv = c.payload.getClaim("tv").asInt()
+                if (tv != null && db.tokenVersion(uid) == tv) JWTPrincipal(c.payload) else null
+            }
         }
     }
 
-    fun token(userId: Long) = JWT.create().withIssuer(ISSUER).withSubject(userId.toString())
-        .withExpiresAt(Date(System.currentTimeMillis() + 30L * 24 * 3600 * 1000)).sign(algorithm)
+    fun token(userId: Long, version: Int = db.tokenVersion(userId) ?: 0): String = JWT.create().withIssuer(ISSUER).withAudience(AUDIENCE)
+        .withSubject(userId.toString()).withClaim("tv", version).withIssuedAt(Date())
+        .withExpiresAt(Date(System.currentTimeMillis() + 14L * 24 * 3600 * 1000)).sign(algorithm)
+
+    val lim = config.limits
+    val apiLimiter = RateLimiter(lim.apiPerIpPerMinute, 60_000)
+    val loginIpFailures = RateLimiter(lim.loginFailuresPerIp, lim.loginFailuresPerIpWindowMs)
+    val loginEmailFailures = RateLimiter(lim.loginFailuresPerEmail, lim.loginFailuresPerEmailWindowMs)
+    val registerLimiter = RateLimiter(lim.registrationsPerIpPerHour, 3_600_000)
+    val passwordLimiter = RateLimiter(lim.passwordChangesPerHour, 3_600_000)
+    suspend fun io.ktor.server.application.ApplicationCall.tooMany(retryAfter: Long) {
+        response.header("Retry-After", retryAfter.toString())
+        respond(HttpStatusCode.TooManyRequests, ErrorResponse("Too many requests, please wait", "too_many_requests"))
+    }
 
     routing {
         // Admin-Oberfläche: statische Seite, die nur die Admin-API aufruft (Anmeldung wie sonst, Rechte prüft der Server)
         route("/admin") {
-            intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
+            intercept(ApplicationCallPipeline.Plugins) {
                 call.response.headers.append("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-                call.response.headers.append("X-Content-Type-Options", "nosniff")
-                call.response.headers.append("Referrer-Policy", "no-referrer")
                 call.response.headers.append("Cache-Control", "no-store")
             }
             staticResources("/", "admin")
         }
+
+        // Web-App (Compose/Wasm) aus WEB_DIR, falls konfiguriert: gleiche Herkunft wie die API, daher kein CORS nötig
+        config.webDir?.let { dir ->
+            val root = java.io.File(dir)
+            if (root.isDirectory) route("/") {
+                intercept(ApplicationCallPipeline.Plugins) {
+                    // Source-Maps verraten den Quelltext und gehören nicht in die Produktion
+                    if (call.request.local.uri.substringBefore('?').endsWith(".map")) { call.respond(HttpStatusCode.NotFound); finish(); return@intercept }
+                    call.response.headers.append("Content-Security-Policy",
+                        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; " +
+                            "connect-src 'self' https:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                }
+                staticFiles("/", root) { default("index.html") }
+            } else println("WARNUNG: WEB_DIR=$dir ist kein Verzeichnis – Web-App wird nicht ausgeliefert.")
+        }
+
         route("/api") {
+            // Allgemeines Limit je IP gegen Überlastung/Scraping
+            intercept(ApplicationCallPipeline.Plugins) {
+                val ip = call.clientIp(config.trustProxy)
+                if (!apiLimiter.tryAcquire(ip)) { call.tooMany(apiLimiter.retryAfterSeconds(ip)); finish() }
+                if (call.request.local.uri.startsWith("/api/me") || call.request.local.uri.startsWith("/api/admin") || call.request.local.uri.startsWith("/api/auth"))
+                    call.response.headers.append("Cache-Control", "no-store")
+            }
             get("/health") { call.respond(mapOf("status" to "ok")) }
 
             // Öffentlich: Produktdetails mit Prüfstatus je Feld und Preis-Historie
@@ -152,8 +276,8 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 val q = call.request.queryParameters
                 val mode = q["mode"]?.let { runCatching { ViewMode.valueOf(it) }.getOrNull() } ?: ViewMode.ALL
                 val unclear = q["showUnclear"] == "true"
-                val retailers = q["retailers"]?.split(',')?.mapNotNull { runCatching { Retailer.valueOf(it) }.getOrNull() }?.toSet().orEmpty()
-                val search = q["q"]?.trim()?.lowercase().orEmpty()
+                val retailers = q["retailers"]?.take(200)?.split(',')?.mapNotNull { runCatching { Retailer.valueOf(it) }.getOrNull() }?.toSet().orEmpty()
+                val search = q["q"]?.trim()?.take(100)?.lowercase().orEmpty()
 
                 var list = repo.offers
                 if (retailers.isNotEmpty()) list = list.filter { it.retailer in retailers }
@@ -164,21 +288,35 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
 
             route("/auth") {
                 post("/register") {
+                    val ip = call.clientIp(config.trustProxy)
+                    if (!registerLimiter.tryAcquire(ip)) return@post call.tooMany(registerLimiter.retryAfterSeconds(ip))
                     val req = call.receive<AuthRequest>()
                     val email = req.email.trim().lowercase()
-                    if ('@' !in email || email.length > 254) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid email address", "invalid_email"))
-                    if (req.password.length < 8) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Password must be at least 8 characters", "password_short"))
-                    val hash = BCrypt.withDefaults().hashToString(12, req.password.toCharArray())
-                    val id = db.createUser(email, hash)
+                    if (!EMAIL.matches(email)) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid email address", "invalid_email"))
+                    PasswordPolicy.validate(req.password)?.let { code ->
+                        return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse(if (code == "password_short") "Password must be at least ${PasswordPolicy.MIN_CHARS} characters" else "Password is too long", code))
+                    }
+                    // Admin-Adressen sind reserviert: gleiche Antwort wie "bereits registriert" (verrät nichts über die Konfiguration)
+                    if (email in config.adminEmails) return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("Email already registered", "email_taken"))
+                    val id = db.createUser(email, hashPassword(req.password))
                         ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("Email already registered", "email_taken"))
                     call.respond(AuthResponse(token(id), email))
                 }
                 post("/login") {
+                    val ip = call.clientIp(config.trustProxy)
                     val req = call.receive<AuthRequest>()
-                    val email = req.email.trim().lowercase()
+                    val email = req.email.trim().lowercase().take(254)
+                    // Bereits gesperrt (zu viele Fehlversuche)? Dann nicht einmal mehr prüfen.
+                    if (loginIpFailures.isLimited(ip)) return@post call.tooMany(loginIpFailures.retryAfterSeconds(ip))
+                    if (loginEmailFailures.isLimited(email)) return@post call.tooMany(loginEmailFailures.retryAfterSeconds(email))
                     val user = db.findUser(email)
-                    val ok = user != null && BCrypt.verifyer().verify(req.password.toCharArray(), user.passwordHash).verified
-                    if (!ok) return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Wrong email or password", "bad_credentials"))
+                    // Auch bei unbekannter Adresse ein bcrypt-Vergleich: gleiche Antwortzeit, keine Konto-Erkennung über die Laufzeit
+                    val ok = verifyPassword(req.password.take(256), user?.passwordHash ?: DUMMY_HASH) && user != null
+                    if (!ok) {
+                        loginIpFailures.tryAcquire(ip); loginEmailFailures.tryAcquire(email)
+                        return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Wrong email or password", "bad_credentials"))
+                    }
+                    loginEmailFailures.reset(email)
                     call.respond(AuthResponse(token(user!!.id), email))
                 }
             }
@@ -205,27 +343,58 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 if (admin != null && store != null) adminRoutes(db, config.adminEmails, admin, repo, store, verification)
 
                 route("/me") {
-
                     get("/profile") { call.respond(mapOf("email" to (db.userEmail(call.uid()) ?: ""))) }
                     get("/settings") { call.respond(db.settings(call.uid())) }
                     put("/settings") { db.saveSettings(call.uid(), call.receive<UserSettings>()); call.respond(HttpStatusCode.NoContent) }
 
+                    // Konto: Passwort ändern (alle anderen Geräte werden abgemeldet), überall abmelden, Konto löschen
+                    post("/password") {
+                        val uid = call.uid()
+                        if (!passwordLimiter.tryAcquire("u$uid")) return@post call.tooMany(passwordLimiter.retryAfterSeconds("u$uid"))
+                        val r = call.receive<ChangePasswordRequest>()
+                        val email = db.userEmail(uid) ?: return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Sign in required", "unauthorized"))
+                        val user = db.findUser(email)
+                        if (user == null || !verifyPassword(r.currentPassword.take(256), user.passwordHash))
+                            return@post call.respond(HttpStatusCode.Forbidden, ErrorResponse("Wrong password", "bad_credentials"))
+                        PasswordPolicy.validate(r.newPassword)?.let { code ->
+                            return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse(if (code == "password_short") "Password must be at least ${PasswordPolicy.MIN_CHARS} characters" else "Password is too long", code))
+                        }
+                        val version = db.setPassword(uid, hashPassword(r.newPassword))
+                        call.respond(AuthResponse(token(uid, version), email)) // neues Token für dieses Gerät, alle alten sind ungültig
+                    }
+                    post("/logout-all") { db.bumpTokenVersion(call.uid()); call.respond(HttpStatusCode.NoContent) }
+                    delete {
+                        val uid = call.uid()
+                        if (!passwordLimiter.tryAcquire("u$uid")) return@delete call.tooMany(passwordLimiter.retryAfterSeconds("u$uid"))
+                        val r = call.receive<DeleteAccountRequest>()
+                        val user = db.userEmail(uid)?.let { db.findUser(it) }
+                        if (user == null || !verifyPassword(r.password.take(256), user.passwordHash))
+                            return@delete call.respond(HttpStatusCode.Forbidden, ErrorResponse("Wrong password", "bad_credentials"))
+                        db.deleteUser(uid); call.respond(HttpStatusCode.NoContent)
+                    }
+
                     get("/favorites") { call.respond(db.favorites(call.uid())) }
-                    put("/favorites/{offerId}") { db.addFavorite(call.uid(), call.parameters["offerId"]!!); call.respond(HttpStatusCode.NoContent) }
-                    delete("/favorites/{offerId}") { db.removeFavorite(call.uid(), call.parameters["offerId"]!!); call.respond(HttpStatusCode.NoContent) }
+                    put("/favorites/{offerId}") {
+                        val id = call.parameters["offerId"]!!
+                        if (id.isBlank() || id.length > Db.MAX_ID_LENGTH) return@put call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid id", "invalid_id"))
+                        if (!db.addFavorite(call.uid(), id)) return@put call.respond(HttpStatusCode.Conflict, ErrorResponse("Limit reached", "limit_reached"))
+                        call.respond(HttpStatusCode.NoContent)
+                    }
+                    delete("/favorites/{offerId}") { db.removeFavorite(call.uid(), call.parameters["offerId"]!!.take(Db.MAX_ID_LENGTH)); call.respond(HttpStatusCode.NoContent) }
 
                     get("/shopping") { call.respond(db.shopping(call.uid())) }
                     post("/shopping") {
                         val n = call.receive<NewShoppingItem>()
-                        if (n.text.isBlank() || n.text.length > 255) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid text", "invalid_text"))
-                        call.respond(HttpStatusCode.Created, db.addShopping(call.uid(), n.text.trim(), n.offerId))
+                        if (n.text.isBlank() || n.text.length > 255 || (n.offerId?.length ?: 0) > Db.MAX_ID_LENGTH) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid text", "invalid_text"))
+                        val item = db.addShopping(call.uid(), n.text.trim(), n.offerId) ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("Limit reached", "limit_reached"))
+                        call.respond(HttpStatusCode.Created, item)
                     }
                     post("/shopping/{id}/toggle") {
-                        val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("id"))
+                        val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid id", "invalid_id"))
                         call.respond(if (db.toggleShopping(call.uid(), id)) HttpStatusCode.NoContent else HttpStatusCode.NotFound)
                     }
                     delete("/shopping/{id}") {
-                        val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.BadRequest, ErrorResponse("id"))
+                        val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid id", "invalid_id"))
                         db.deleteShopping(call.uid(), id); call.respond(HttpStatusCode.NoContent)
                     }
                 }
@@ -233,3 +402,5 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
         }
     }
 }
+
+private val EMAIL = Regex("^[^@\\s]{1,64}@[^@\\s]{1,190}\\.[^@\\s.]{2,}$")

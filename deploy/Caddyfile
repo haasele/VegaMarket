@@ -1,0 +1,7 @@
+# Caddy terminiert TLS, leitet HTTP automatisch auf HTTPS um und reicht an den Server weiter.
+# Caddy überschreibt X-Forwarded-For mit der echten Client-IP (Voraussetzung für TRUST_PROXY=true).
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8081
+	header -Server
+}

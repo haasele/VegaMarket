@@ -106,6 +106,23 @@ höchstens 30 Meldungen pro Tag. Ab `REPORT_THRESHOLD` (Standard 3) **verschiede
 Admin-Warteschlange (Reiter "Meldungen"), mit "Vorschlag übernehmen"-Knöpfen für Einstufung und Preis; "Alle erledigen/ablehnen"
 schließt die Meldungen ab, danach zählen neue Meldungen von vorn. Meldende erscheinen im Panel nur maskiert (`a***@mail.de`).
 
+## Betrieb im Internet
+Details und Sicherheitsbefunde: [SECURITY.md](SECURITY.md). Kurzfassung:
+```bash
+./gradlew :server:installDist :composeApp:wasmJsBrowserDistribution     # Server + Web-App bauen (Gradle-Wrapper mit SHA-256)
+export JWT_SECRET=$(openssl rand -base64 48) TRUST_PROXY=true ADMIN_EMAILS=du@example.com ADMIN_INITIAL_PASSWORD='…'
+export WEB_DIR=composeApp/build/dist/wasmJs/productionExecutable        # Web-App wird von derselben Adresse wie die API ausgeliefert
+server/build/install/server/bin/server                                   # lauscht auf :8081, TLS über Reverse-Proxy (deploy/Caddyfile)
+```
+Der Server startet im Produktionsmodus **nur** mit sicherem `JWT_SECRET` (≥ 32 Zeichen); `DEV_MODE=true` erlaubt lokale Entwicklung.
+Mit Docker: `deploy/` (Dockerfile, docker-compose mit Caddy, `.env.example`) – nicht getestet. Konfigurationsvariablen:
+`PORT, HOST, DB_URL, JWT_SECRET, ADMIN_EMAILS, ADMIN_INITIAL_PASSWORD, REPORT_THRESHOLD, CORS_ORIGINS, TRUST_PROXY, HSTS, WEB_DIR, DEV_MODE,
+OFF_DB, IMAGE_LOOKUP, VERIFY_*`. Plattformen: **Web** (fertig), **Desktop** (kompiliert), **Android** und **iOS**: siehe unten.
+
+## Android und iOS
+Noch nicht eingerichtet. Android braucht das Android-SDK (Lizenz muss akzeptiert werden) und ein `androidMain`-Source-Set (Activity, sicherer
+Token-Speicher, HTTPS-Basis-URL); iOS braucht einen Mac mit Xcode (Kotlin/Native-iOS lässt sich unter Linux nicht bauen) plus Keychain-Speicher.
+
 ## Die Modi
 | Modus | Zeigt | Besonderheit |
 |---|---|---|

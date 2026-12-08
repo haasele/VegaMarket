@@ -142,6 +142,13 @@ data class AuthRequest(val email: String, val password: String)
 data class AuthResponse(val token: String, val email: String)
 
 @Serializable
+data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
+
+/** Konto löschen: zur Sicherheit mit Passwort bestätigen. */
+@Serializable
+data class DeleteAccountRequest(val password: String)
+
+@Serializable
 data class UserSettings(
     val mode: ViewMode = ViewMode.ALL,
     val retailers: Set<Retailer> = emptySet(),

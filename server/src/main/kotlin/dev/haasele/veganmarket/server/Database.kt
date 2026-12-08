@@ -27,6 +27,8 @@ object Users : Table("users") {
     val showUnclear = bool("show_unclear").default(false)
     val retailers = varchar("retailers", 255).default("")
     val onboarded = bool("onboarded").default(false)
+    /** Wird bei Passwortwechsel/"überall abmelden"/Löschen erhöht: ältere Tokens sind damit sofort ungültig. */
+    val tokenVersion = integer("token_version").default(0)
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -49,6 +51,12 @@ class UserRecord(val id: Long, val email: String, val passwordHash: String)
 
 /** Alle Datenbankzugriffe. SQLite für den Start; später Postgres, indem nur [connect] geändert wird. */
 class Db(url: String) {
+    companion object {
+        const val MAX_FAVORITES = 1000
+        const val MAX_SHOPPING = 500
+        const val MAX_ID_LENGTH = 100
+    }
+
     init {
         Database.connect(url, driver = "org.sqlite.JDBC")
         // SQLite kennt keine parallelen Schreib-Transaktionen
@@ -69,6 +77,31 @@ class Db(url: String) {
         Users.selectAll().where { Users.email eq email }.singleOrNull()?.let {
             UserRecord(it[Users.id], it[Users.email], it[Users.passwordHash])
         }
+    }
+
+    fun tokenVersion(id: Long): Int? = transaction { Users.selectAll().where { Users.id eq id }.singleOrNull()?.get(Users.tokenVersion) }
+
+    /** Alle bisherigen Tokens des Kontos ungültig machen. @return die neue Version. */
+    fun bumpTokenVersion(id: Long): Int = transaction {
+        val v = (Users.selectAll().where { Users.id eq id }.single()[Users.tokenVersion]) + 1
+        Users.update({ Users.id eq id }) { it[tokenVersion] = v }
+        v
+    }
+
+    /** Neues Passwort setzen und alle bisherigen Tokens ungültig machen. @return die neue Token-Version. */
+    fun setPassword(id: Long, hash: String): Int = transaction {
+        val v = (Users.selectAll().where { Users.id eq id }.single()[Users.tokenVersion]) + 1
+        Users.update({ Users.id eq id }) { it[passwordHash] = hash; it[tokenVersion] = v }
+        v
+    }
+
+    /** Konto samt aller persönlichen Daten endgültig löschen (Favoriten, Einkaufsliste, Meldungen). */
+    fun deleteUser(id: Long) = transaction {
+        Favorites.deleteWhere { userId eq id }
+        ShoppingItems.deleteWhere { userId eq id }
+        ProductReports.deleteWhere { userId eq id }
+        Users.deleteWhere { Users.id eq id }
+        Unit
     }
 
     fun userEmail(id: Long): String? = transaction {
@@ -103,9 +136,11 @@ class Db(url: String) {
         Favorites.selectAll().where { Favorites.userId eq userId }.map { it[Favorites.offerId] }.toSet()
     }
 
-    fun addFavorite(userId: Long, offerId: String) = transaction {
+    /** @return false, wenn die Obergrenze erreicht ist. */
+    fun addFavorite(userId: Long, offerId: String): Boolean = transaction {
+        if (Favorites.selectAll().where { Favorites.userId eq userId }.count() >= MAX_FAVORITES) return@transaction false
         Favorites.insertIgnore { it[Favorites.userId] = userId; it[Favorites.offerId] = offerId }
-        Unit
+        true
     }
 
     fun removeFavorite(userId: Long, offerId: String) = transaction {
@@ -121,7 +156,9 @@ class Db(url: String) {
         ShoppingItems.selectAll().where { ShoppingItems.userId eq userId }.orderBy(ShoppingItems.id, SortOrder.ASC).map { it.toItem() }
     }
 
-    fun addShopping(userId: Long, text: String, offerId: String?): ShoppingItem = transaction {
+    /** @return null, wenn die Obergrenze erreicht ist. */
+    fun addShopping(userId: Long, text: String, offerId: String?): ShoppingItem? = transaction {
+        if (ShoppingItems.selectAll().where { ShoppingItems.userId eq userId }.count() >= MAX_SHOPPING) return@transaction null
         val id = ShoppingItems.insert {
             it[ShoppingItems.userId] = userId; it[ShoppingItems.text] = text; it[ShoppingItems.offerId] = offerId
         }[ShoppingItems.id]
