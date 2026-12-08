@@ -1,5 +1,6 @@
 package de.prospektkompass.server
 
+import de.prospektkompass.shared.Reasons
 import de.prospektkompass.shared.Verification
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,10 +59,10 @@ class VerificationService(
                 ),
                 ev,
             )
-            val summary = (if (ai.productIdentified) ai.dietReasoning else "Produkt nicht eindeutig gefunden") +
-                " [Belege geprüft: ${ev.dietQuotesFound}/${claims.size}]"
+            val summary = (if (ai.productIdentified) ai.dietReasoning else "Product could not be identified unambiguously") +
+                " [sources verified: ${ev.dietQuotesFound}/${claims.size}]"
             val newlyVerified = outcome.dietVerification == Verification.VERIFIED && d.dietVerification != Verification.VERIFIED
-            store.applyOutcome(p.id, verifier.model, outcome, summary, checker.toInfo(results), if (newlyVerified) "KI-Prüfung (${verifier.model}) mit Quellenbeleg" else null)
+            store.applyOutcome(p.id, verifier.model, outcome, summary, checker.toInfo(results), if (newlyVerified) Reasons.key("by_ai", verifier.model) else null)
             store.logRun(p.id, verifier.model, "OK", summary, raw)
             log.info("Produkt {} ({}): Diät {} → {} ({}), Belege {}/{}", p.id, p.name, d.diet, outcome.diet, outcome.dietVerification, ev.dietQuotesFound, claims.size)
             onUpdated()

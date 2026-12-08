@@ -64,7 +64,7 @@ class OfferRepositoryEanTest {
         runBlocking { repo.refresh() }
         val o = repo.offers.single()
         assertTrue(o.dietVerified, "Siegel + Zutatenanalyse stimmen überein -> gegengeprüft")
-        assertEquals("Vegan-Siegel + Zutatenanalyse", store.detail(o.productId!!)!!.dietVerifiedBy)
+        assertEquals(Reasons.key("by_seal"), store.detail(o.productId!!)!!.dietVerifiedBy)
         // Herstellerangabe allein ("en:vegan") bestätigt nie
         val noSeal = OfferRepository(listOf(Provider(listOf(offer("2", "Drink ohne Siegel", "4001686301326")))), images = null, catalog = catalog, store = store)
         runBlocking { noSeal.refresh() }

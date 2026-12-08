@@ -1,0 +1,366 @@
+package de.prospektkompass.app
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import de.prospektkompass.shared.Diet
+import de.prospektkompass.shared.Lang
+import de.prospektkompass.shared.ViewMode
+
+fun stringsFor(lang: Lang): S = if (lang == Lang.DE) GermanStrings else EnglishStrings
+
+val LocalStrings = staticCompositionLocalOf<S> { EnglishStrings }
+val LocalLang = staticCompositionLocalOf { Lang.EN }
+
+/** Ein Fehler in der Oberfläche, sprachneutral gehalten und erst bei der Anzeige übersetzt. */
+class UiError(val kind: Kind, val code: String? = null, val detail: String? = null) {
+    enum class Kind { LOAD_OFFERS, API, GENERIC }
+}
+
+/** Alle sichtbaren Texte. Jede Sprache muss alles implementieren (der Compiler erzwingt Vollständigkeit). */
+interface S {
+    // App
+    val tagline: String
+    val navOffers: String
+    val navList: String
+    val signIn: String
+    val signOut: String
+    val signInOrRegister: String
+    val settings: String
+    // Modi
+    fun modeLabel(m: ViewMode): String
+    // Suche / Filter
+    val searchPlaceholder: String
+    val clear: String
+    fun hiddenOffers(n: Int): String
+    val emptyTitle: String
+    val emptyText: String
+    val showUnclear: String
+    // Diät-Labels
+    fun dietLabel(d: Diet, probablyVegan: Boolean): String
+    // Karten
+    fun validUntil(isoDate: String): String
+    fun date(isoDate: String): String
+    fun money(cents: Int): String
+    val listShort: String
+    val verifiedDesc: String
+    val addDesc: String
+    val photoCredit: String
+    val saveFavorite: String
+    val removeFavorite: String
+    // Detail
+    val ingredients: String
+    fun ingredientsSource(source: String?, ean: String?, complete: Boolean): String
+    val noBarcode: String
+    fun noIngredientsForBarcode(ean: String): String
+    val photoMatchedByTitle: String
+    val addToListLong: String
+    val saved: String
+    val save: String
+    val dataQuality: String
+    val chipClassification: String
+    val chipIngredients: String
+    val chipPhoto: String
+    fun chipVerified(label: String): String
+    fun chipDisputed(label: String): String
+    fun chipRejected(label: String): String
+    fun chipUnverified(label: String): String
+    fun classificationConfirmedBy(by: String): String
+    val quoteFound: String
+    val quoteNotFound: String
+    fun alsoKnownAs(names: String): String
+    val priceHistory: String
+    // Einkaufsliste
+    val shopTitle: String
+    val shopGuestText: String
+    val shopNewEntry: String
+    val shopEmptyTitle: String
+    val shopEmptyText: String
+    val delete: String
+    // Login
+    val loginWelcomeBack: String
+    val loginCreateAccount: String
+    val email: String
+    val passwordHint: String
+    val showPassword: String
+    val haveAccount: String
+    val newHere: String
+    val register: String
+    val cancel: String
+    // Fehler
+    fun errorText(e: UiError): String
+    // Willkommens-Tour
+    val welcomeTitle: String
+    val welcomeSubtitle: String
+    val continueAsGuest: String
+    val guestTitle: String
+    val guestInfo: String
+    val accountTitle: String
+    val accountInfo: String
+    val dietQuestionTitle: String
+    val dietQuestionSubtitle: String
+    val dietAllTitle: String
+    val dietAllText: String
+    val dietVegetarianTitle: String
+    val dietVegetarianText: String
+    val dietVeganTitle: String
+    val dietVeganText: String
+    val strictTitle: String
+    val strictText: String
+    val back: String
+    val getStarted: String
+    val next: String
+    fun stepOf(i: Int, n: Int): String
+    // Einstellungen
+    val settingsTitle: String
+    val settingsAccount: String
+    val settingsGuestText: String
+    fun settingsSignedInAs(email: String): String
+    val settingsSyncedText: String
+    val settingsDiet: String
+    val settingsRetailers: String
+    val settingsLanguage: String
+    val langSystem: String
+    val langEnglish: String
+    val langGerman: String
+    val replayTour: String
+    val settingsAbout: String
+    val aboutText: String
+    val close: String
+}
+
+private fun errorCommon(e: UiError, de: Boolean): String? = when (e.code) {
+    "invalid_email" -> if (de) "Ungültige E-Mail-Adresse" else "Invalid email address"
+    "password_short" -> if (de) "Das Passwort muss mindestens 8 Zeichen lang sein" else "The password must be at least 8 characters"
+    "email_taken" -> if (de) "Diese E-Mail ist bereits registriert" else "This email is already registered"
+    "bad_credentials" -> if (de) "E-Mail oder Passwort falsch" else "Wrong email or password"
+    "invalid_text" -> if (de) "Ungültiger Text" else "Invalid text"
+    "product_not_found" -> if (de) "Produkt nicht gefunden" else "Product not found"
+    "internal" -> if (de) "Interner Fehler – bitte später erneut versuchen" else "Internal error – please try again later"
+    else -> null
+}
+
+object EnglishStrings : S {
+    override val tagline = "Fresh deals – honestly classified"
+    override val navOffers = "Deals"
+    override val navList = "Shopping list"
+    override val signIn = "Sign in"
+    override val signOut = "Sign out"
+    override val signInOrRegister = "Sign in / Register"
+    override val settings = "Settings"
+    override fun modeLabel(m: ViewMode) = when (m) {
+        ViewMode.ALL -> "All"; ViewMode.VEGETARIAN -> "Vegetarian"; ViewMode.VEGAN -> "Vegan"; ViewMode.VEGAN_ONLY -> "Vegan only"
+    }
+    override val searchPlaceholder = "Search, e.g. oat, tofu …"
+    override val clear = "Clear"
+    override fun hiddenOffers(n: Int) = if (n == 1) "1 deal hidden" else "$n deals hidden"
+    override val emptyTitle = "Nothing found"
+    override val emptyText = "Try another mode, other stores or a different search term."
+    override val showUnclear = "Also show unclear deals"
+    override fun dietLabel(d: Diet, probablyVegan: Boolean) = when (d) {
+        Diet.VEGAN -> if (probablyVegan) "probably vegan" else "vegan"
+        Diet.VEGETARIAN -> "vegetarian"; Diet.ANIMAL -> "animal-based"; Diet.UNKNOWN -> "unclear"; Diet.NON_FOOD -> "non-food"
+    }
+    override fun validUntil(isoDate: String) = "valid until ${date(isoDate)}"
+    override fun date(isoDate: String): String {
+        val p = isoDate.split('-'); if (p.size != 3) return isoDate
+        val m = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec").getOrNull((p[1].toIntOrNull() ?: 0) - 1) ?: return isoDate
+        return "$m ${p[2].toIntOrNull() ?: p[2]}"
+    }
+    override fun money(cents: Int) = "€${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
+    override val listShort = "List"
+    override val verifiedDesc = "verified"
+    override val addDesc = "Add"
+    override val photoCredit = "Photo: Open Food Facts"
+    override val saveFavorite = "Save"
+    override val removeFavorite = "Remove from favorites"
+    override val ingredients = "Ingredients"
+    override fun ingredientsSource(source: String?, ean: String?, complete: Boolean) =
+        "Source: ${source ?: "product catalog"} (community-maintained, no guarantee) · matched exactly via barcode $ean" +
+            if (complete) " · ingredient list marked as complete." else " · ingredient list not marked as complete – please check the package."
+    override val noBarcode = "This deal has no barcode, so there is no verified ingredient list."
+    override fun noIngredientsForBarcode(ean: String) = "The product catalog has no ingredient list for barcode $ean."
+    override val photoMatchedByTitle = "The photo was matched automatically by title and may differ."
+    override val addToListLong = "Add to list"
+    override val saved = "Saved"
+    override val save = "Save"
+    override val dataQuality = "Data quality"
+    override val chipClassification = "Classification"
+    override val chipIngredients = "Ingredients"
+    override val chipPhoto = "Photo"
+    override fun chipVerified(label: String) = "$label verified"
+    override fun chipDisputed(label: String) = "$label disputed"
+    override fun chipRejected(label: String) = "$label rejected"
+    override fun chipUnverified(label: String) = "$label unverified"
+    override fun classificationConfirmedBy(by: String) = "Classification confirmed by: $by"
+    override val quoteFound = "Quote found on the page"
+    override val quoteNotFound = "Quote not found on the page"
+    override fun alsoKnownAs(names: String) = "Also known as: $names"
+    override val priceHistory = "Price history"
+    override val shopTitle = "Your shopping list"
+    override val shopGuestText = "The shopping list, favorites and synced settings need an account."
+    override val shopNewEntry = "New item …"
+    override val shopEmptyTitle = "Nothing here yet"
+    override val shopEmptyText = "Add something above or tap “List” on a deal."
+    override val delete = "Delete"
+    override val loginWelcomeBack = "Welcome back"
+    override val loginCreateAccount = "Create account"
+    override val email = "Email"
+    override val passwordHint = "Password (min. 8 characters)"
+    override val showPassword = "Show password"
+    override val haveAccount = "Already have an account? Sign in"
+    override val newHere = "New here? Create an account"
+    override val register = "Register"
+    override val cancel = "Cancel"
+    override fun errorText(e: UiError) = errorCommon(e, false) ?: when (e.kind) {
+        UiError.Kind.LOAD_OFFERS -> "Could not load deals: ${e.detail}"
+        else -> e.detail ?: "Something went wrong"
+    }
+    override val welcomeTitle = "Welcome to Prospekt-Kompass"
+    override val welcomeSubtitle = "Supermarket deals, honestly sorted into vegan, vegetarian and animal-based."
+    override val continueAsGuest = "Continue as guest"
+    override val guestTitle = "Guest"
+    override val guestInfo = "Your settings and lists are saved only on this device."
+    override val accountTitle = "Account"
+    override val accountInfo = "Everything is synced across all your devices."
+    override val dietQuestionTitle = "What do you want to see?"
+    override val dietQuestionSubtitle = "You can change this any time in the settings."
+    override val dietAllTitle = "Everything"
+    override val dietAllText = "Show all deals, clearly labelled."
+    override val dietVegetarianTitle = "Vegetarian"
+    override val dietVegetarianText = "Only vegetarian and vegan deals."
+    override val dietVeganTitle = "Vegan"
+    override val dietVeganText = "Only vegan deals, with a note on what is hidden."
+    override val strictTitle = "Only what is certainly vegan"
+    override val strictText = "Hides everything else without any hint. Anything unclear never appears."
+    override val back = "Back"
+    override val getStarted = "Get started"
+    override val next = "Next"
+    override fun stepOf(i: Int, n: Int) = "Step $i of $n"
+    override val settingsTitle = "Settings"
+    override val settingsAccount = "Account"
+    override val settingsGuestText = "You are using the app as a guest. Settings and lists stay on this device only. With an account they sync across all your devices."
+    override fun settingsSignedInAs(email: String) = "Signed in as $email"
+    override val settingsSyncedText = "Your settings, favorites and shopping list are synced across all your devices."
+    override val settingsDiet = "What do you want to see?"
+    override val settingsRetailers = "Stores"
+    override val settingsLanguage = "Language"
+    override val langSystem = "Device language"
+    override val langEnglish = "English"
+    override val langGerman = "Deutsch"
+    override val replayTour = "Show welcome tour again"
+    override val settingsAbout = "About"
+    override val aboutText = "Classifications come from product titles, ingredient lists (Open Food Facts) and vegan seals, and can be verified by an AI check with cited sources. They are guidance, not a guarantee – please check the package if in doubt."
+    override val close = "Close"
+}
+
+object GermanStrings : S {
+    override val tagline = "Frische Angebote – ehrlich eingestuft"
+    override val navOffers = "Angebote"
+    override val navList = "Einkaufsliste"
+    override val signIn = "Anmelden"
+    override val signOut = "Abmelden"
+    override val signInOrRegister = "Anmelden / Registrieren"
+    override val settings = "Einstellungen"
+    override fun modeLabel(m: ViewMode) = when (m) {
+        ViewMode.ALL -> "Alle"; ViewMode.VEGETARIAN -> "Vegetarisch"; ViewMode.VEGAN -> "Vegan"; ViewMode.VEGAN_ONLY -> "Nur vegan"
+    }
+    override val searchPlaceholder = "Suchen, z. B. Hafer, Tofu …"
+    override val clear = "Leeren"
+    override fun hiddenOffers(n: Int) = if (n == 1) "1 Angebot ausgeblendet" else "$n Angebote ausgeblendet"
+    override val emptyTitle = "Nichts gefunden"
+    override val emptyText = "Probiere einen anderen Modus, andere Händler oder einen anderen Suchbegriff."
+    override val showUnclear = "Auch unklare Angebote zeigen"
+    override fun dietLabel(d: Diet, probablyVegan: Boolean) = when (d) {
+        Diet.VEGAN -> if (probablyVegan) "wahrsch. vegan" else "vegan"
+        Diet.VEGETARIAN -> "vegetarisch"; Diet.ANIMAL -> "tierisch"; Diet.UNKNOWN -> "unklar"; Diet.NON_FOOD -> "Non-Food"
+    }
+    override fun validUntil(isoDate: String) = "gültig bis ${date(isoDate)}"
+    override fun date(isoDate: String): String {
+        val p = isoDate.split('-'); if (p.size != 3) return isoDate
+        return "${p[2].toIntOrNull() ?: p[2]}.${p[1].toIntOrNull() ?: p[1]}."
+    }
+    override fun money(cents: Int) = "${cents / 100},${(cents % 100).toString().padStart(2, '0')} €"
+    override val listShort = "Liste"
+    override val verifiedDesc = "geprüft"
+    override val addDesc = "Hinzufügen"
+    override val photoCredit = "Foto: Open Food Facts"
+    override val saveFavorite = "Merken"
+    override val removeFavorite = "Aus Favoriten entfernen"
+    override val ingredients = "Zutaten"
+    override fun ingredientsSource(source: String?, ean: String?, complete: Boolean) =
+        "Quelle: ${source ?: "Produktkatalog"} (Community-gepflegt, ohne Gewähr) · exakt über Barcode $ean zugeordnet" +
+            if (complete) " · Zutatenliste als vollständig markiert." else " · Zutatenliste nicht als vollständig markiert – bitte Packung prüfen."
+    override val noBarcode = "Für dieses Angebot liegt kein Barcode vor, daher gibt es keine geprüfte Zutatenliste."
+    override fun noIngredientsForBarcode(ean: String) = "Zum Barcode $ean ist keine Zutatenliste im Produktkatalog hinterlegt."
+    override val photoMatchedByTitle = "Das Foto wurde automatisch über den Titel zugeordnet und kann abweichen."
+    override val addToListLong = "Auf die Liste"
+    override val saved = "Gemerkt"
+    override val save = "Merken"
+    override val dataQuality = "Datenqualität"
+    override val chipClassification = "Einstufung"
+    override val chipIngredients = "Zutaten"
+    override val chipPhoto = "Foto"
+    override fun chipVerified(label: String) = "$label geprüft"
+    override fun chipDisputed(label: String) = "$label strittig"
+    override fun chipRejected(label: String) = "$label abgelehnt"
+    override fun chipUnverified(label: String) = "$label ungeprüft"
+    override fun classificationConfirmedBy(by: String) = "Einstufung bestätigt durch: $by"
+    override val quoteFound = "Zitat auf der Seite gefunden"
+    override val quoteNotFound = "Zitat nicht auf der Seite gefunden"
+    override fun alsoKnownAs(names: String) = "Auch bekannt als: $names"
+    override val priceHistory = "Preisverlauf"
+    override val shopTitle = "Deine Einkaufsliste"
+    override val shopGuestText = "Einkaufsliste, Favoriten und synchronisierte Einstellungen gibt es mit Konto."
+    override val shopNewEntry = "Neuer Eintrag …"
+    override val shopEmptyTitle = "Noch leer"
+    override val shopEmptyText = "Füge oben etwas hinzu oder tippe bei einem Angebot auf „Liste“."
+    override val delete = "Löschen"
+    override val loginWelcomeBack = "Willkommen zurück"
+    override val loginCreateAccount = "Konto anlegen"
+    override val email = "E-Mail"
+    override val passwordHint = "Passwort (mind. 8 Zeichen)"
+    override val showPassword = "Passwort anzeigen"
+    override val haveAccount = "Schon ein Konto? Anmelden"
+    override val newHere = "Neu hier? Konto anlegen"
+    override val register = "Registrieren"
+    override val cancel = "Abbrechen"
+    override fun errorText(e: UiError) = errorCommon(e, true) ?: when (e.kind) {
+        UiError.Kind.LOAD_OFFERS -> "Angebote konnten nicht geladen werden: ${e.detail}"
+        else -> e.detail ?: "Etwas ist schiefgelaufen"
+    }
+    override val welcomeTitle = "Willkommen bei Prospekt-Kompass"
+    override val welcomeSubtitle = "Supermarkt-Angebote, ehrlich sortiert in vegan, vegetarisch und tierisch."
+    override val continueAsGuest = "Als Gast fortfahren"
+    override val guestTitle = "Gast"
+    override val guestInfo = "Deine Einstellungen und Listen werden nur auf diesem Gerät gespeichert."
+    override val accountTitle = "Konto"
+    override val accountInfo = "Alles wird auf all deinen Geräten synchronisiert."
+    override val dietQuestionTitle = "Was möchtest du sehen?"
+    override val dietQuestionSubtitle = "Du kannst das jederzeit in den Einstellungen ändern."
+    override val dietAllTitle = "Alles"
+    override val dietAllText = "Alle Angebote zeigen, klar gekennzeichnet."
+    override val dietVegetarianTitle = "Vegetarisch"
+    override val dietVegetarianText = "Nur vegetarische und vegane Angebote."
+    override val dietVeganTitle = "Vegan"
+    override val dietVeganText = "Nur vegane Angebote, mit Hinweis, was ausgeblendet wird."
+    override val strictTitle = "Nur sicher Veganes"
+    override val strictText = "Blendet alles andere ohne jeden Hinweis aus. Unklares erscheint nie."
+    override val back = "Zurück"
+    override val getStarted = "Los geht’s"
+    override val next = "Weiter"
+    override fun stepOf(i: Int, n: Int) = "Schritt $i von $n"
+    override val settingsTitle = "Einstellungen"
+    override val settingsAccount = "Konto"
+    override val settingsGuestText = "Du nutzt die App als Gast. Einstellungen und Listen bleiben nur auf diesem Gerät. Mit einem Konto werden sie auf all deinen Geräten synchronisiert."
+    override fun settingsSignedInAs(email: String) = "Angemeldet als $email"
+    override val settingsSyncedText = "Einstellungen, Favoriten und Einkaufsliste werden auf all deinen Geräten synchronisiert."
+    override val settingsDiet = "Was möchtest du sehen?"
+    override val settingsRetailers = "Händler"
+    override val settingsLanguage = "Sprache"
+    override val langSystem = "Gerätesprache"
+    override val langEnglish = "English"
+    override val langGerman = "Deutsch"
+    override val replayTour = "Willkommens-Tour erneut anzeigen"
+    override val settingsAbout = "Über die App"
+    override val aboutText = "Einstufungen stammen aus Produkttiteln, Zutatenlisten (Open Food Facts) und Vegan-Siegeln und können per KI-Prüfung mit Quellenbelegen verifiziert werden. Sie sind eine Orientierung, keine Garantie – im Zweifel bitte die Packung prüfen."
+    override val close = "Schließen"
+}

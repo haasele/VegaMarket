@@ -67,6 +67,16 @@ export VERIFY_PER_HOUR=60                          # Standard 20; VERIFY_VISION=
 ```
 Ohne vollständige Konfiguration läuft die KI-Stufe nicht (der Server meldet beim Start, was fehlt).
 
+## Willkommens-Tour, Einstellungen, Sprachen
+- **Tour (Erststart):** Seite 1 Anmelden/Registrieren oder als Gast fortfahren (mit Hinweis: Gast = nur auf diesem Gerät, Konto = auf allen Geräten
+  synchronisiert); Seite 2 die Frage "Alles / Vegetarisch / Vegan" (bei Vegan optional "nur sicher Veganes" = strenger Modus).
+  Wer sich mit einem bestehenden Konto anmeldet, sieht die Tour nicht erneut (`UserSettings.onboarded`).
+- **Einstellungen** (Zahnrad in der Kopfzeile): Konto, Ernährungsweise (4 Modi), unklare Angebote, Händler, Sprache, Tour erneut zeigen.
+  Gäste speichern lokal (localStorage/Preferences), Konten auf dem Server.
+- **Sprachen:** Englisch ist Standard und Rückfall; Deutsch, wenn das Gerät Deutsch meldet (`de`, `de-AT` …) oder manuell gewählt.
+  Alle Texte stehen in `Strings.kt` (der Compiler erzwingt Vollständigkeit je Sprache). Begründungen und Fehler kommen vom Server als
+  sprachneutrale Schlüssel (`Reasons`, `ErrorResponse.code`) und werden erst in der App übersetzt; die KI schreibt Begründungen auf Englisch.
+
 ## Die Modi
 | Modus | Zeigt | Besonderheit |
 |---|---|---|

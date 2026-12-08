@@ -26,10 +26,10 @@ object DietClassifier {
         // 0 Non-Food
         val cat = categoryHint?.let { tokenize(it).joinToString(" ") }
         if (cat != null && NON_FOOD_CATEGORIES.any { it in cat }) {
-            return Classification(Diet.NON_FOOD, 0.9, "Kategorie „$categoryHint“ ist kein Lebensmittel")
+            return Classification(Diet.NON_FOOD, 0.9, Reasons.key("nonfood_category", categoryHint))
         }
         NON_FOOD.firstHit(rawTokens, rawText)?.let {
-            return Classification(Diet.NON_FOOD, 0.85, "Kein Lebensmittel („${it.s}“)")
+            return Classification(Diet.NON_FOOD, 0.85, Reasons.key("nonfood", it.s))
         }
 
         // 1 Normalisierung: Fehltreffer-Wörter entschärfen, Pflanzendrinks erkennbar machen
@@ -40,55 +40,55 @@ object DietClassifier {
         // 2 explizit vegan
         val negated = NEGATED_VEGAN.any { it in text }
         if (!negated) VEGAN_MARKERS.firstHit(tokens, text)?.let {
-            return Classification(Diet.VEGAN, 0.95, "Als vegan/pflanzlich gekennzeichnet („${it.s}“)")
+            return Classification(Diet.VEGAN, 0.95, Reasons.key("vegan_label", it.s))
         }
 
         // 3 explizit vegetarisch
         VEGETARIAN_SUBSTITUTES.firstHit(tokens, text)?.let {
-            return Classification(Diet.VEGETARIAN, 0.8, "Fleisch-/Wurstersatz („${it.s}“), vegan nicht bestätigt")
+            return Classification(Diet.VEGETARIAN, 0.8, Reasons.key("meat_substitute", it.s))
         }
         VEGETARIAN_MARKERS.firstHit(tokens, text)?.let {
             val conf = if (it.s == "veggie") 0.75 else 0.9
-            return Classification(Diet.VEGETARIAN, conf, "Als vegetarisch gekennzeichnet („${it.s}“), vegan nicht bestätigt")
+            return Classification(Diet.VEGETARIAN, conf, Reasons.key("veg_label", it.s))
         }
 
         // 4 pflanzliche Alternative (Käsealternative, Joghurtalternative, ...)
         PLANT_ALTERNATIVE.firstHit(tokens, text)?.let {
-            return Classification(Diet.VEGAN, 0.8, "Pflanzliche Alternative („${it.s}“)")
+            return Classification(Diet.VEGAN, 0.8, Reasons.key("plant_alt", it.s))
         }
 
         // 5 pflanzliches Eiweiß mit Fleischname (z. B. Tofu-Bratwurst)
         val animal = ANIMAL.firstHit(tokens, text)
         if (animal != null) {
             PLANT_PROTEIN.firstHit(tokens, text)?.let {
-                return Classification(Diet.VEGETARIAN, 0.85, "Pflanzliche Basis („${it.s}“) mit Fleischname, vegan nicht bestätigt")
+                return Classification(Diet.VEGETARIAN, 0.85, Reasons.key("plant_base_meat_name", it.s))
             }
             // 6 tierische Begriffe
             val conf = if (animal.s in WEAK_ANIMAL) 0.75 else 0.95
-            return Classification(Diet.ANIMAL, conf, "Enthält tierischen Begriff („${animal.s}“)")
+            return Classification(Diet.ANIMAL, conf, Reasons.key("animal", animal.s))
         }
 
         // 7 Lab-Käse (traditionell mit tierischem Lab)
         LAB_CHEESE.firstHit(tokens, text)?.let {
-            return Classification(Diet.VEGETARIAN, 0.6, "Hartkäse („${it.s}“): traditionell mit tierischem Lab")
+            return Classification(Diet.VEGETARIAN, 0.6, Reasons.key("hard_cheese", it.s))
         }
 
         // 8 Milch, Ei, Honig, ...
         VEGETARIAN_TERMS.firstHit(tokens, text)?.let {
-            return Classification(Diet.VEGETARIAN, 0.9, "Enthält Milch-/Ei-/Honig-Begriff („${it.s}“)")
+            return Classification(Diet.VEGETARIAN, 0.9, Reasons.key("dairy_egg_honey", it.s))
         }
 
         // 9 verarbeitet / süß: Zutaten unbekannt
         PROCESSED.firstHit(tokens, text)?.let {
-            return Classification(Diet.UNKNOWN, 0.5, "Verarbeitetes Produkt („${it.s}“): Zutaten nötig")
+            return Classification(Diet.UNKNOWN, 0.5, Reasons.key("processed", it.s))
         }
 
         // 10 pflanzliche Rohware
         PLANT.firstHit(tokens, text)?.let {
-            return Classification(Diet.VEGAN, 0.9, "Pflanzliches Produkt („${it.s}“)")
+            return Classification(Diet.VEGAN, 0.9, Reasons.key("plant_product", it.s))
         }
         LIKELY_PLANT.firstHit(tokens, text)?.let {
-            return Classification(Diet.VEGAN, 0.7, "Meist vegan („${it.s}“), Zutatenliste prüfen")
+            return Classification(Diet.VEGAN, 0.7, Reasons.key("mostly_vegan", it.s))
         }
 
         // 11 unklar

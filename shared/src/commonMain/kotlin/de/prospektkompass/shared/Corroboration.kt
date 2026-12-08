@@ -38,9 +38,9 @@ object Corroboration {
             verdict == IngredientVerdict.VEGETARIAN
         return when {
             (seal || claim) && ingredientsSayNotVegan ->
-                Outcome(Result.CONFLICT, "Vegan-Angabe/Siegel und Zutatenliste widersprechen sich – bitte Packung prüfen")
+                Outcome(Result.CONFLICT, Reasons.key("seal_conflict"))
             seal && verdict == IngredientVerdict.VEGAN && ingredientsReliable ->
-                Outcome(Result.CONFIRMED_VEGAN, "Vegan-Siegel und Zutatenanalyse stimmen überein")
+                Outcome(Result.CONFIRMED_VEGAN, Reasons.key("seal_confirmed"))
             else -> Outcome(Result.NONE, "")
         }
     }

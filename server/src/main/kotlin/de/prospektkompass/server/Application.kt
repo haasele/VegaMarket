@@ -94,7 +94,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
     install(StatusPages) {
         exception<Throwable> { call, e ->
             call.application.environment.log.error("Unbehandelter Fehler", e)
-            call.respond(HttpStatusCode.InternalServerError, ErrorResponse("Interner Fehler"))
+            call.respond(HttpStatusCode.InternalServerError, ErrorResponse("Internal error", "internal"))
         }
     }
     val algorithm = Algorithm.HMAC256(config.jwtSecret)
@@ -115,7 +115,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
             // Öffentlich: Produktdetails mit Prüfstatus je Feld und Preis-Historie
             get("/products/{id}") {
                 val d = call.parameters["id"]?.toLongOrNull()?.let { store?.detail(it) }
-                if (d == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("Produkt nicht gefunden")) else call.respond(d)
+                if (d == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("Product not found", "product_not_found")) else call.respond(d)
             }
 
             // Öffentlich: Gäste sehen Angebote und können Modi nutzen, aber nichts speichern.
@@ -137,11 +137,11 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 post("/register") {
                     val req = call.receive<AuthRequest>()
                     val email = req.email.trim().lowercase()
-                    if ('@' !in email || email.length > 254) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Ungültige E-Mail"))
-                    if (req.password.length < 8) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Passwort mindestens 8 Zeichen"))
+                    if ('@' !in email || email.length > 254) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid email address", "invalid_email"))
+                    if (req.password.length < 8) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Password must be at least 8 characters", "password_short"))
                     val hash = BCrypt.withDefaults().hashToString(12, req.password.toCharArray())
                     val id = db.createUser(email, hash)
-                        ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("E-Mail bereits registriert"))
+                        ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("Email already registered", "email_taken"))
                     call.respond(AuthResponse(token(id), email))
                 }
                 post("/login") {
@@ -149,7 +149,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                     val email = req.email.trim().lowercase()
                     val user = db.findUser(email)
                     val ok = user != null && BCrypt.verifyer().verify(req.password.toCharArray(), user.passwordHash).verified
-                    if (!ok) return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("E-Mail oder Passwort falsch"))
+                    if (!ok) return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Wrong email or password", "bad_credentials"))
                     call.respond(AuthResponse(token(user!!.id), email))
                 }
             }
@@ -170,7 +170,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                     get("/shopping") { call.respond(db.shopping(call.uid())) }
                     post("/shopping") {
                         val n = call.receive<NewShoppingItem>()
-                        if (n.text.isBlank() || n.text.length > 255) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Ungültiger Text"))
+                        if (n.text.isBlank() || n.text.length > 255) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid text", "invalid_text"))
                         call.respond(HttpStatusCode.Created, db.addShopping(call.uid(), n.text.trim(), n.offerId))
                     }
                     post("/shopping/{id}/toggle") {

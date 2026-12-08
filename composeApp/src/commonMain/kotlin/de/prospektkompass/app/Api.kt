@@ -12,7 +12,7 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
-class ApiException(message: String) : Exception(message)
+class ApiException(message: String, val code: String? = null) : Exception(message)
 
 class Api(private val baseUrl: String, private val token: () -> String?) {
     private val http = HttpClient {
@@ -26,8 +26,8 @@ class Api(private val baseUrl: String, private val token: () -> String?) {
 
     private suspend fun HttpResponse.check(): HttpResponse {
         if (!status.isSuccess()) {
-            val msg = runCatching { body<ErrorResponse>().error }.getOrNull() ?: "Fehler ${status.value}"
-            throw ApiException(msg)
+            val err = runCatching { body<ErrorResponse>() }.getOrNull()
+            throw ApiException(err?.error ?: "HTTP ${status.value}", err?.code)
         }
         return this
     }

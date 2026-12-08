@@ -26,6 +26,7 @@ object Users : Table("users") {
     val mode = varchar("mode", 20).default(ViewMode.ALL.name)
     val showUnclear = bool("show_unclear").default(false)
     val retailers = varchar("retailers", 255).default("")
+    val onboarded = bool("onboarded").default(false)
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -82,6 +83,7 @@ class Db(url: String) {
             mode = runCatching { ViewMode.valueOf(r[Users.mode]) }.getOrDefault(ViewMode.ALL),
             showUnclear = r[Users.showUnclear],
             retailers = r[Users.retailers].split(',').mapNotNull { n -> runCatching { Retailer.valueOf(n) }.getOrNull() }.toSet(),
+            onboarded = r[Users.onboarded],
         )
     }
 
@@ -90,6 +92,7 @@ class Db(url: String) {
             it[mode] = s.mode.name
             it[showUnclear] = s.showUnclear
             it[retailers] = s.retailers.joinToString(",") { r -> r.name }
+            it[onboarded] = s.onboarded
         }
         Unit
     }

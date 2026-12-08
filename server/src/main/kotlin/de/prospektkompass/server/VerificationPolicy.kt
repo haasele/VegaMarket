@@ -1,6 +1,7 @@
 package de.prospektkompass.server
 
 import de.prospektkompass.shared.Diet
+import de.prospektkompass.shared.Reasons
 import de.prospektkompass.shared.Verification
 
 /**
@@ -43,21 +44,21 @@ object VerificationPolicy {
 
         if (aiDiet != null) when {
             aiDiet == s.diet -> if (cited) {
-                dv = Verification.VERIFIED; conf = maxOf(s.confidence, CONFIRMED); reason = "KI-Prüfung mit Quellenbeleg bestätigt"
+                dv = Verification.VERIFIED; conf = maxOf(s.confidence, CONFIRMED); reason = Reasons.key("ai_confirmed")
             }
             rank(s.diet) < 0 /* bisher unklar */ -> if (cited && ai.confidence >= 0.9) {
-                diet = aiDiet; dv = Verification.VERIFIED; conf = ACCEPTED; reason = "KI-Prüfung mit Quellenbeleg: ${label(aiDiet)}"
+                diet = aiDiet; dv = Verification.VERIFIED; conf = ACCEPTED; reason = Reasons.key("ai_set", wire(aiDiet))
             }
             rank(aiDiet) > rank(s.diet) -> // KI ist strenger als der bisherige Stand
                 if (cited && ai.confidence >= 0.8) {
-                    diet = aiDiet; dv = Verification.VERIFIED; conf = ACCEPTED; reason = "KI-Prüfung mit Quellenbeleg: ${label(aiDiet)}"
+                    diet = aiDiet; dv = Verification.VERIFIED; conf = ACCEPTED; reason = Reasons.key("ai_set", wire(aiDiet))
                 } else {
                     diet = Diet.UNKNOWN; dv = Verification.DISPUTED; conf = 0.5
-                    reason = "Prüfung widerspricht der bisherigen Einstufung (kein Quellenbeleg) – bitte Packung prüfen"
+                    reason = Reasons.key("ai_disputed")
                 }
             else -> // KI wäre lockerer: nur mit Beleg und hoher Sicherheit übernehmen
                 if (cited && ai.confidence >= 0.9) {
-                    diet = aiDiet; dv = Verification.VERIFIED; conf = ACCEPTED; reason = "KI-Prüfung mit Quellenbeleg: ${label(aiDiet)}"
+                    diet = aiDiet; dv = Verification.VERIFIED; conf = ACCEPTED; reason = Reasons.key("ai_set", wire(aiDiet))
                 } else dv = Verification.DISPUTED // bisheriger (strengerer) Stand bleibt
         }
 
@@ -83,5 +84,5 @@ object VerificationPolicy {
         return Outcome(diet, conf, reason, dv, ing, iv, img, imv, ai.aliases.filter { cited && it.isNotBlank() && it.length <= 80 })
     }
 
-    private fun label(d: Diet) = when (d) { Diet.VEGAN -> "vegan"; Diet.VEGETARIAN -> "vegetarisch"; Diet.ANIMAL -> "tierisch"; else -> "unklar" }
+    private fun wire(d: Diet) = when (d) { Diet.VEGAN -> "vegan"; Diet.VEGETARIAN -> "vegetarian"; Diet.ANIMAL -> "animal"; else -> "unknown" }
 }

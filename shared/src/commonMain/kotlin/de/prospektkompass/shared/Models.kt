@@ -146,6 +146,8 @@ data class UserSettings(
     val mode: ViewMode = ViewMode.ALL,
     val retailers: Set<Retailer> = emptySet(),
     val showUnclear: Boolean = false,
+    /** Willkommens-Tour wurde bereits durchlaufen (damit sie auf weiteren Geräten desselben Kontos nicht erneut erscheint). */
+    val onboarded: Boolean = false,
 )
 
 @Serializable
@@ -160,4 +162,5 @@ data class ShoppingItem(
 data class NewShoppingItem(val text: String, val offerId: String? = null)
 
 @Serializable
-data class ErrorResponse(val error: String)
+/** [code] ist ein sprachneutraler Fehlercode (die App übersetzt ihn); [error] ist ein englischer Ersatztext. */
+data class ErrorResponse(val error: String, val code: String? = null)

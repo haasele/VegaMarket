@@ -142,7 +142,7 @@ class ProductStore {
         if (Verification.valueOf(row[ProductTable.dietVerification]) == Verification.UNVERIFIED && corroboration != null) {
             when (corroboration.result) {
                 Corroboration.Result.CONFIRMED_VEGAN -> ProductTable.update({ ProductTable.id eq pid }) {
-                    it[dietVerification] = Verification.VERIFIED.name; it[dietVerifiedBy] = "Vegan-Siegel + Zutatenanalyse"
+                    it[dietVerification] = Verification.VERIFIED.name; it[dietVerifiedBy] = Reasons.key("by_seal")
                 }
                 Corroboration.Result.CONFLICT -> ProductTable.update({ ProductTable.id eq pid }) { it[dietVerification] = Verification.DISPUTED.name }
                 Corroboration.Result.NONE -> {}

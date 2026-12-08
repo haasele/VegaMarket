@@ -22,36 +22,36 @@ object IngredientEvidence {
     const val CONFIRMED = 0.93
 
     fun refine(base: Classification, verdict: IngredientVerdict, reliable: Boolean): Classification {
-        fun by(d: Diet, c: Double, why: String) = Classification(d, c, "Zutatenliste (Open Food Facts): $why")
-        val conflict = Classification(Diet.UNKNOWN, 0.5, "Titel und Zutatenliste widersprechen sich – bitte Packung prüfen")
+        fun by(d: Diet, c: Double, key: String) = Classification(d, c, Reasons.key(key))
+        val conflict = Classification(Diet.UNKNOWN, 0.5, Reasons.key("conflict_title_ing"))
         return when (verdict) {
             IngredientVerdict.UNKNOWN -> base
             IngredientVerdict.NOT_VEGETARIAN -> when (base.diet) {
-                Diet.ANIMAL -> by(Diet.ANIMAL, CONFIRMED, "enthält nicht-vegetarische Zutaten (z. B. Gelatine, Fleisch, Fisch)")
+                Diet.ANIMAL -> by(Diet.ANIMAL, CONFIRMED, "ing_nonveg")
                 Diet.VEGAN -> conflict
                 Diet.NON_FOOD -> base
-                else -> by(Diet.ANIMAL, 0.9, "enthält nicht-vegetarische Zutaten (z. B. Gelatine, Fleisch, Fisch)")
+                else -> by(Diet.ANIMAL, 0.9, "ing_nonveg")
             }
             IngredientVerdict.NOT_VEGAN -> when (base.diet) {
                 Diet.VEGAN -> conflict // Titel sagt vegan, Zutaten nicht
-                Diet.UNKNOWN -> by(Diet.UNKNOWN, 0.5, "nicht vegan, vegetarisch ungeklärt")
+                Diet.UNKNOWN -> by(Diet.UNKNOWN, 0.5, "ing_notvegan_unknown")
                 else -> base
             }
             IngredientVerdict.VEGETARIAN -> when (base.diet) {
-                Diet.VEGETARIAN -> if (reliable) by(Diet.VEGETARIAN, CONFIRMED, "vegetarisch (enthält Milch/Ei/Honig)") else base
-                Diet.VEGAN -> by(Diet.VEGETARIAN, 0.9, "enthält tierische Zutaten (z. B. Milch/Ei), aber kein Fleisch")
-                Diet.UNKNOWN -> if (reliable) by(Diet.VEGETARIAN, 0.9, "vegetarisch") else base
+                Diet.VEGETARIAN -> if (reliable) by(Diet.VEGETARIAN, CONFIRMED, "ing_veg_dairy") else base
+                Diet.VEGAN -> by(Diet.VEGETARIAN, 0.9, "ing_veg_has_animal")
+                Diet.UNKNOWN -> if (reliable) by(Diet.VEGETARIAN, 0.9, "ing_vegetarian") else base
                 else -> if (base.diet == Diet.ANIMAL) conflict else base
             }
             IngredientVerdict.VEGETARIAN_VEGAN_UNSURE -> when (base.diet) {
                 // vegan bleibt offen: Titel-Einstufung nicht verändern; nur Lücken füllen
-                Diet.UNKNOWN -> if (reliable) by(Diet.VEGETARIAN, 0.85, "vegetarisch (vegan nicht sicher)") else base
+                Diet.UNKNOWN -> if (reliable) by(Diet.VEGETARIAN, 0.85, "ing_veg_unsure") else base
                 Diet.ANIMAL -> conflict
                 else -> base
             }
             IngredientVerdict.VEGAN -> when {
                 !reliable -> base // positive Aussage ohne vollständige Zutaten: nicht vertrauen
-                base.diet == Diet.VEGAN || base.diet == Diet.UNKNOWN -> by(Diet.VEGAN, CONFIRMED, "alle Zutaten pflanzlich")
+                base.diet == Diet.VEGAN || base.diet == Diet.UNKNOWN -> by(Diet.VEGAN, CONFIRMED, "ing_all_plant")
                 base.diet == Diet.NON_FOOD -> base
                 else -> conflict
             }

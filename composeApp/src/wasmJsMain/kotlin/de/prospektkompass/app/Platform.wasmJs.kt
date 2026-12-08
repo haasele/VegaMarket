@@ -15,3 +15,13 @@ actual fun saveToken(token: String?) {
         // localStorage kann blockiert sein (Privatmodus); dann bleibt der Login nur für diese Sitzung.
     }
 }
+
+actual fun deviceLanguage(): String = try { window.navigator.language.substringBefore('-').lowercase() } catch (_: Throwable) { "en" }
+
+actual fun loadPref(key: String): String? = try { localStorage.getItem("pref.$key") } catch (_: Throwable) { null }
+
+actual fun savePref(key: String, value: String?) {
+    try { if (value == null) localStorage.removeItem("pref.$key") else localStorage.setItem("pref.$key", value) } catch (_: Throwable) { }
+}
+
+actual fun applyDocumentLanguage(code: String) { try { kotlinx.browser.document.documentElement?.setAttribute("lang", code) } catch (_: Throwable) { } }

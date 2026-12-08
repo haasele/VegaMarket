@@ -40,34 +40,34 @@ interface ProductVerifier {
 
 /** Prompt für die Prüfung; der Modell-Anbieter ist austauschbar. */
 object VerifierPrompt {
-    const val SYSTEM = """Du prüfst Lebensmitteldaten für eine App, die Supermarkt-Angebote nach vegan/vegetarisch/tierisch einstuft.
-Falsche Angaben können Menschen schaden (Allergien, Ernährungsweise). Deshalb gilt:
-- Du hast die Werkzeuge web_search (Websuche) und fetch_page (Seite lesen). Suche das Produkt, lies die relevanten Seiten mit fetch_page und stütze dich NUR auf deren Text, nicht auf Such-Schnipsel und nicht auf dein Vorwissen.
-- Gib zu JEDER Behauptung ein wörtliches Zitat (höchstens 200 Zeichen, genau so wie in fetch_page geliefert) mit der URL der Seite an. Die Zitate werden automatisch auf den Seiten nachgeprüft; erfundene oder umformulierte Zitate zählen als Fehler.
-- Bevorzuge Herstellerseiten, dann Händler-Shops, dann Datenbanken. Keine Foren, keine KI-generierten Seiten.
-- Bei Zweifel: diet "unknown" und niedrige Sicherheit. Rate nie. "vegan" nur, wenn die Zutatenliste es stützt (Zusatzstoffe/Aromen/Gelatine/Labkäse/Honig/Karmin zählen; Spurenhinweise nicht).
-- Halte dich kurz: höchstens 4 Suchen und 4 Seiten. Antworte am Ende ausschließlich mit einem JSON-Objekt, ohne Text davor oder danach."""
+    const val SYSTEM = """You verify food product data for an app that classifies supermarket offers as vegan / vegetarian / animal-based.
+Wrong data can harm people (allergies, dietary choices). Therefore:
+- You have the tools web_search and fetch_page. Search for the product, read the relevant pages with fetch_page and rely ONLY on their text - not on search snippets and not on prior knowledge.
+- For EVERY claim give a verbatim quote (at most 200 characters, exactly as returned by fetch_page) and the URL of the page. Quotes are automatically re-checked against the pages; invented or paraphrased quotes count as errors.
+- Prefer manufacturer sites, then retailer shops, then databases. No forums, no AI-generated pages.
+- When in doubt: diet "unknown" and low confidence. Never guess. "vegan" only if the ingredient list supports it (additives/flavourings/gelatine/rennet cheese/honey/carmine count; "may contain" notices do not).
+- Be brief: at most 4 searches and 4 pages. Write dietReasoning in English. Finish with a single JSON object and nothing before or after it."""
 
     fun user(p: ProductToVerify, hasImage: Boolean) = buildString {
-        appendLine("Prüfe dieses Produkt (deutscher Markt).")
-        appendLine("EAN: ${p.ean ?: "unbekannt"}")
-        appendLine("Name im Prospekt: ${p.name}")
-        appendLine("Marke: ${p.brand ?: "unbekannt"}")
-        appendLine("Unsere bisherige Zutatenliste: ${p.ingredients ?: "keine"}")
-        appendLine("Unsere bisherige Einstufung: ${p.diet}")
-        if (hasImage) appendLine("Das Bild ist unser Produktfoto.")
+        appendLine("Verify this product (German market).")
+        appendLine("EAN: ${p.ean ?: "unknown"}")
+        appendLine("Name in the flyer: ${p.name}")
+        appendLine("Brand: ${p.brand ?: "unknown"}")
+        appendLine("Our current ingredient list: ${p.ingredients ?: "none"}")
+        appendLine("Our current classification: ${p.diet}")
+        if (hasImage) appendLine("The image is our product photo.")
         appendLine()
-        appendLine("""Suche das Produkt (zuerst nach EAN, sonst nach Marke + Name) und antworte zuletzt mit diesem JSON:
+        appendLine("""Search for the product (EAN first, otherwise brand + name) and finish with this JSON:
 {
-  "productIdentified": true|false,            // du hast dieses konkrete Produkt gefunden
+  "productIdentified": true|false,            // you found this specific product
   "diet": "vegan"|"vegetarian"|"animal"|"unknown",
   "dietConfidence": 0.0-1.0,
-  "dietReasoning": "kurze Begründung auf Deutsch",
-  "imageMatchesProduct": true|false|null,     // zeigt unser Foto genau dieses Produkt? null, wenn du kein Foto siehst
-  "ingredientsConfirmed": true|false|null,    // stimmt unsere bisherige Zutatenliste? null, wenn unklar
-  "officialIngredients": "Zutatenliste im Wortlaut der Quelle" | null,
-  "evidence": [{"url": "https://...", "quote": "wörtliches Zitat", "supports": "diet"|"ingredients"}],
-  "alternativeNames": ["andere gängige Produktbezeichnungen"]
+  "dietReasoning": "short reasoning in English",
+  "imageMatchesProduct": true|false|null,     // does our photo show exactly this product? null if you see no photo
+  "ingredientsConfirmed": true|false|null,    // is our current ingredient list correct? null if unclear
+  "officialIngredients": "ingredient list verbatim from the source" | null,
+  "evidence": [{"url": "https://...", "quote": "verbatim quote", "supports": "diet"|"ingredients"}],
+  "alternativeNames": ["other common names of the product"]
 }""")
     }
 

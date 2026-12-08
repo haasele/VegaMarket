@@ -60,6 +60,21 @@ fun App() = CozyTheme {
     }
     val scope = rememberCoroutineScope()
     val model = remember { AppModel(scope) }
+    LaunchedEffect(model.lang) { applyDocumentLanguage(if (model.lang == Lang.DE) "de" else "en") }
+    CompositionLocalProvider(LocalStrings provides stringsFor(model.lang), LocalLang provides model.lang) {
+        // Erststart: Willkommens-Tour (Anmelden/Gast, Ernährungsweise); danach die App
+        val fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        val fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        AnimatedContent(
+            model.onboarded,
+            transitionSpec = { fadeIn(fadeInSpec) togetherWith fadeOut(fadeOutSpec) },
+        ) { done -> if (!done) WelcomeTour(model) else MainApp(model) }
+        if (model.showLogin) LoginDialog(model)
+    }
+}
+
+@Composable
+private fun MainApp(model: AppModel) {
     var tab by remember { mutableStateOf(0) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
@@ -74,7 +89,7 @@ fun App() = CozyTheme {
                     Spacer(Modifier.height(24.dp))
                     Logo(Modifier.align(Alignment.CenterHorizontally))
                     Spacer(Modifier.height(24.dp))
-                    NavItems(tab) { tab = it }.forEach { (i, label, icon) ->
+                    NavItems(str).forEach { (i, label, icon) ->
                         NavigationRailItem(
                             selected = tab == i, onClick = { tab = i },
                             icon = { Icon(icon, null) }, label = { Text(label) },
@@ -88,7 +103,7 @@ fun App() = CozyTheme {
                 topBar = {
                     LargeFlexibleTopAppBar(
                         title = { Text("Prospekt-Kompass", fontWeight = FontWeight.ExtraBold) },
-                        subtitle = { Text("Frische Angebote – ehrlich eingestuft") },
+                        subtitle = { Text(str.tagline) },
                         navigationIcon = { if (!wide) Logo(Modifier.padding(start = 12.dp)) },
                         actions = { AccountAction(model) },
                         scrollBehavior = scroll,
@@ -100,7 +115,7 @@ fun App() = CozyTheme {
                 },
                 bottomBar = {
                     if (!wide) ShortNavigationBar {
-                        NavItems(tab) { tab = it }.forEach { (i, label, icon) ->
+                        NavItems(str).forEach { (i, label, icon) ->
                             ShortNavigationBarItem(
                                 selected = tab == i, onClick = { tab = i },
                                 icon = { Icon(icon, null) }, label = { Text(label) },
@@ -111,7 +126,7 @@ fun App() = CozyTheme {
             ) { padding ->
                 Column(Modifier.padding(padding).fillMaxSize()) {
                     AnimatedVisibility(model.error != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                        ErrorBanner(model.error ?: "")
+                        ErrorBanner(model.error?.let { str.errorText(it) } ?: "")
                     }
                     AnimatedContent(
                         targetState = tab,
@@ -124,12 +139,20 @@ fun App() = CozyTheme {
                 }
             }
         }
+
+        AnimatedVisibility(
+            model.showSettings,
+            enter = slideInHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 2 } + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = slideOutHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        ) { SettingsScreen(model) }
     }
-    if (model.showLogin) LoginDialog(model)
 }
 
-private fun NavItems(selected: Int, onSelect: (Int) -> Unit) =
-    listOf(Triple(0, "Angebote", Lucide.Tags), Triple(1, "Einkaufsliste", Lucide.ShoppingBasket))
+/** Aktuelle Sprache (aus dem Composition-Local). */
+private val str: S @Composable get() = LocalStrings.current
+
+private fun NavItems(str: S) =
+    listOf(Triple(0, str.navOffers, Lucide.Tags), Triple(1, str.navList, Lucide.ShoppingBasket))
 
 @Composable
 private fun Logo(modifier: Modifier = Modifier) {
@@ -141,20 +164,15 @@ private fun Logo(modifier: Modifier = Modifier) {
 
 @Composable
 private fun AccountAction(model: AppModel) {
-    if (model.loggedIn) {
-        Text(
-            model.email ?: "", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 160.dp),
-        )
-        IconButton(onClick = model::logout) { Icon(Lucide.LogOut, "Abmelden") }
-    } else {
+    if (!model.loggedIn) {
         FilledTonalButton(onClick = { model.showLogin = true }, shapes = ButtonDefaults.shapes()) {
             Icon(Lucide.LogIn, null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text("Anmelden")
+            Text(str.signIn)
         }
-        Spacer(Modifier.width(8.dp))
     }
+    IconButton(onClick = { model.showSettings = true }) { Icon(Lucide.Settings, str.settings) }
+    Spacer(Modifier.width(4.dp))
 }
 
 @Composable
@@ -168,13 +186,6 @@ private fun ErrorBanner(text: String) {
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
-}
-
-private fun modeLabel(m: ViewMode) = when (m) {
-    ViewMode.ALL -> "Alle"
-    ViewMode.VEGETARIAN -> "Vegetarisch"
-    ViewMode.VEGAN -> "Vegan"
-    ViewMode.VEGAN_ONLY -> "Nur vegan"
 }
 
 private fun modeIcon(m: ViewMode) = when (m) {
@@ -208,7 +219,7 @@ private fun OffersScreen(model: AppModel) {
             }
         } else if (model.offers.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(Lucide.SearchX, "Nichts gefunden", "Probiere einen anderen Modus, andere Händler oder einen anderen Suchbegriff.")
+                EmptyState(Lucide.SearchX, str.emptyTitle, str.emptyText)
             }
         }
         itemsIndexed(model.offers, key = { _, o -> o.id }) { index, o ->
@@ -227,11 +238,11 @@ private fun Filters(model: AppModel) {
         // Suche
         OutlinedTextField(
             value = model.query, onValueChange = model::changeQuery, singleLine = true,
-            placeholder = { Text("Suchen, z. B. Hafer, Tofu …") },
+            placeholder = { Text(str.searchPlaceholder) },
             leadingIcon = { Icon(Lucide.Search, null) },
             trailingIcon = {
                 AnimatedVisibility(model.query.isNotEmpty(), enter = scaleIn(spring(0.5f, 500f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
-                    IconButton(onClick = { model.changeQuery("") }) { Icon(Lucide.X, "Leeren") }
+                    IconButton(onClick = { model.changeQuery("") }) { Icon(Lucide.X, str.clear) }
                 }
             },
             shape = CircleShape,
@@ -257,7 +268,7 @@ private fun Filters(model: AppModel) {
                 ToggleButton(checked = model.mode == m, onCheckedChange = { model.changeMode(m) }, shapes = shapes) {
                     Icon(modeIcon(m), null, Modifier.size(ToggleButtonDefaults.IconSize))
                     Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
-                    Text(modeLabel(m))
+                    Text(str.modeLabel(m))
                 }
             }
         }
@@ -285,14 +296,14 @@ private fun Filters(model: AppModel) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Lucide.CircleQuestionMark, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
-                    Text("Auch unklare Angebote zeigen", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text(str.showUnclear, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Switch(checked = model.showUnclear, onCheckedChange = model::changeShowUnclear)
                 }
             }
         }
         AnimatedVisibility(model.hiddenCount > 0) {
             AssistChip(
-                onClick = {}, label = { Text("${model.hiddenCount} Angebote ausgeblendet") },
+                onClick = {}, label = { Text(str.hiddenOffers(model.hiddenCount)) },
                 leadingIcon = { Icon(Lucide.EyeOff, null, Modifier.size(AssistChipDefaults.IconSize)) },
                 shape = CircleShape,
             )
@@ -300,19 +311,18 @@ private fun Filters(model: AppModel) {
     }
 }
 
-private fun euro(cents: Int) = "${cents / 100},${(cents % 100).toString().padStart(2, '0')} €"
-
 private data class DietStyle(val label: String, val container: Color, val content: Color)
 
 @Composable
 private fun dietStyle(o: Offer): DietStyle {
     val c = MaterialTheme.colorScheme
+    val label = str.dietLabel(o.diet, o.diet == Diet.VEGAN && o.confidence < ModeFilter.STRICT_CONFIDENCE)
     return when (o.diet) {
-        Diet.VEGAN -> DietStyle(if (o.confidence >= ModeFilter.STRICT_CONFIDENCE) "vegan" else "wahrsch. vegan", c.primaryContainer, c.onPrimaryContainer)
-        Diet.VEGETARIAN -> DietStyle("vegetarisch", c.tertiaryContainer, c.onTertiaryContainer)
-        Diet.ANIMAL -> DietStyle("tierisch", c.errorContainer, c.onErrorContainer)
-        Diet.UNKNOWN -> DietStyle("unklar", c.surfaceVariant, c.onSurfaceVariant)
-        Diet.NON_FOOD -> DietStyle("Non-Food", c.secondaryContainer, c.onSecondaryContainer)
+        Diet.VEGAN -> DietStyle(label, c.primaryContainer, c.onPrimaryContainer)
+        Diet.VEGETARIAN -> DietStyle(label, c.tertiaryContainer, c.onTertiaryContainer)
+        Diet.ANIMAL -> DietStyle(label, c.errorContainer, c.onErrorContainer)
+        Diet.UNKNOWN -> DietStyle(label, c.surfaceVariant, c.onSurfaceVariant)
+        Diet.NON_FOOD -> DietStyle(label, c.secondaryContainer, c.onSecondaryContainer)
     }
 }
 
@@ -367,15 +377,15 @@ private fun OfferCard(model: AppModel, o: Offer, index: Int, onOpen: () -> Unit,
             o.brand?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                o.priceCents?.let { Text(euro(it), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold) }
+                o.priceCents?.let { Text(str.money(it), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold) }
                 o.originalPriceCents?.let {
-                    Text(euro(it), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
+                    Text(str.money(it), textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
                 }
                 o.unit?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            Text("gültig bis ${o.validTo}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            Text(str.validUntil(o.validTo), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             if (model.mode != ViewMode.VEGAN_ONLY) {
-                Text(o.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(Reasons.render(o.reason, LocalLang.current), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 FavoriteButton(o.id in model.favorites) { model.toggleFavorite(o) }
@@ -383,7 +393,7 @@ private fun OfferCard(model: AppModel, o: Offer, index: Int, onOpen: () -> Unit,
                 FilledTonalButton(onClick = { model.addToShopping(o) }, shapes = ButtonDefaults.shapes()) {
                     Icon(Lucide.Plus, null, Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text("Liste")
+                    Text(str.listShort)
                 }
             }
         }
@@ -415,7 +425,7 @@ private fun OfferImage(o: Offer, style: DietStyle) {
         }
         // Lizenz (CC-BY-SA) verlangt Quellenangabe
         Text(
-            "Foto: Open Food Facts", style = MaterialTheme.typography.labelSmall,
+            str.photoCredit, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 2.dp),
         )
@@ -440,16 +450,16 @@ private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
             o.brand?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (model.mode != ViewMode.VEGAN_ONLY) DietBadge(o, style)
-                o.priceCents?.let { Text(euro(it), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold) }
+                o.priceCents?.let { Text(str.money(it), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold) }
                 o.unit?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             if (model.mode != ViewMode.VEGAN_ONLY) {
-                Text(o.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Reasons.render(o.reason, LocalLang.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Lucide.ScrollText, null, tint = MaterialTheme.colorScheme.primary)
-                Text("Zutaten", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(str.ingredients, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             if (o.ingredients != null) {
                 Text(o.ingredients!!, style = MaterialTheme.typography.bodyLarge)
@@ -457,30 +467,28 @@ private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                         Icon(Lucide.Info, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            "Quelle: ${o.dataSource ?: "Produktkatalog"} (Community-gepflegt, ohne Gewähr) · exakt über Barcode ${o.ean} zugeordnet" +
-                                if (o.ingredientsReliable) " · Zutatenliste als vollständig markiert." else " · Zutatenliste nicht als vollständig markiert – bitte Packung prüfen.",
+                            str.ingredientsSource(o.dataSource, o.ean, o.ingredientsReliable),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             } else {
                 Text(
-                    if (o.ean == null) "Für dieses Angebot liegt kein Barcode vor, daher gibt es keine geprüfte Zutatenliste."
-                    else "Zum Barcode ${o.ean} ist keine Zutatenliste im Produktkatalog hinterlegt.",
+                    if (o.ean == null) str.noBarcode else str.noIngredientsForBarcode(o.ean!!),
                     style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (o.productId != null) ProductDataSection(model, o)
             if (o.imageUrl != null && o.dataSource == null && !o.imageVerified) {
-                Text("Das Foto wurde automatisch über den Titel zugeordnet und kann abweichen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                Text(str.photoMatchedByTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { model.addToShopping(o) }, shapes = ButtonDefaults.shapes()) {
-                    Icon(Lucide.Plus, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("Auf die Liste")
+                    Icon(Lucide.Plus, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(str.addToListLong)
                 }
                 FilledTonalButton(onClick = { model.toggleFavorite(o) }, shapes = ButtonDefaults.shapes()) {
                     Icon(Lucide.Heart, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(if (o.id in model.favorites) "Gemerkt" else "Merken")
+                    Text(if (o.id in model.favorites) str.saved else str.save)
                 }
             }
         }
@@ -496,14 +504,14 @@ private fun ProductDataSection(model: AppModel, o: Offer) {
     HorizontalDivider()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(Lucide.ShieldCheck, null, tint = MaterialTheme.colorScheme.primary)
-        Text("Datenqualität", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(str.dataQuality, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        VerifyChip("Einstufung", d.dietVerification)
-        VerifyChip("Zutaten", d.ingredientsVerification)
-        VerifyChip("Foto", d.images.firstOrNull { it.url == o.imageUrl }?.verification ?: Verification.UNVERIFIED)
+        VerifyChip(str.chipClassification, d.dietVerification)
+        VerifyChip(str.chipIngredients, d.ingredientsVerification)
+        VerifyChip(str.chipPhoto, d.images.firstOrNull { it.url == o.imageUrl }?.verification ?: Verification.UNVERIFIED)
     }
-    d.dietVerifiedBy?.let { Text("Einstufung bestätigt durch: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    d.dietVerifiedBy?.let { Text(str.classificationConfirmedBy(Reasons.render(it, LocalLang.current)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     d.verification?.let { v ->
         Text(v.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         v.evidence.take(4).forEach { e ->
@@ -515,23 +523,23 @@ private fun ProductDataSection(model: AppModel, o: Offer) {
                     Column {
                         Text(host, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         Text("„${e.quote}“", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(if (e.quoteFound) "Zitat auf der Seite gefunden" else "Zitat nicht auf der Seite gefunden", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                        Text(if (e.quoteFound) str.quoteFound else str.quoteNotFound, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                     }
                 }
             }
         }
     }
     if (d.alternativeNames.isNotEmpty()) {
-        Text("Auch bekannt als: " + d.alternativeNames.take(5).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(str.alsoKnownAs(d.alternativeNames.take(5).joinToString(" · ")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (d.priceHistory.size >= 2) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Lucide.TrendingDown, null, tint = MaterialTheme.colorScheme.primary)
-            Text("Preisverlauf", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(str.priceHistory, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
         PriceSpark(d.priceHistory.map { it.priceCents }, Modifier.fillMaxWidth().height(64.dp))
         d.priceHistory.takeLast(6).reversed().forEach {
-            Text("${it.retailer.label} · ${it.validFrom} – ${it.validTo} · ${euro(it.priceCents)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${it.retailer.label} · ${str.date(it.validFrom)} – ${str.date(it.validTo)} · ${str.money(it.priceCents)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -540,10 +548,10 @@ private fun ProductDataSection(model: AppModel, o: Offer) {
 private fun VerifyChip(label: String, v: Verification) {
     val c = MaterialTheme.colorScheme
     val (icon, text, bg, fg) = when (v) {
-        Verification.VERIFIED -> listOf(Lucide.ShieldCheck, "$label geprüft", c.primaryContainer, c.onPrimaryContainer)
-        Verification.DISPUTED -> listOf(Lucide.TriangleAlert, "$label strittig", c.errorContainer, c.onErrorContainer)
-        Verification.REJECTED -> listOf(Lucide.ShieldX, "$label abgelehnt", c.errorContainer, c.onErrorContainer)
-        Verification.UNVERIFIED -> listOf(Lucide.ShieldQuestionMark, "$label ungeprüft", c.surfaceVariant, c.onSurfaceVariant)
+        Verification.VERIFIED -> listOf(Lucide.ShieldCheck, str.chipVerified(label), c.primaryContainer, c.onPrimaryContainer)
+        Verification.DISPUTED -> listOf(Lucide.TriangleAlert, str.chipDisputed(label), c.errorContainer, c.onErrorContainer)
+        Verification.REJECTED -> listOf(Lucide.ShieldX, str.chipRejected(label), c.errorContainer, c.onErrorContainer)
+        Verification.UNVERIFIED -> listOf(Lucide.ShieldQuestionMark, str.chipUnverified(label), c.surfaceVariant, c.onSurfaceVariant)
     }
     @Suppress("UNCHECKED_CAST")
     Surface(color = bg as Color, contentColor = fg as Color, shape = CircleShape) {
@@ -588,7 +596,7 @@ private fun DietBadge(o: Offer, s: DietStyle) {
         Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(dietIcon(o.diet), null, Modifier.size(16.dp))
             Text(s.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            if (o.dietVerified) Icon(Lucide.ShieldCheck, "geprüft", Modifier.size(16.dp))
+            if (o.dietVerified) Icon(Lucide.ShieldCheck, str.verifiedDesc, Modifier.size(16.dp))
         }
     }
 }
@@ -613,7 +621,7 @@ private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit) {
         ),
     ) {
         Icon(
-            Lucide.Heart, if (favorite) "Aus Favoriten entfernen" else "Merken",
+            Lucide.Heart, if (favorite) str.removeFavorite else str.saveFavorite,
             modifier = Modifier.scale(pop.value),
             tint = if (favorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -639,13 +647,13 @@ private fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 private fun ShoppingScreen(model: AppModel) {
     if (!model.loggedIn) {
         EmptyState(
-            Lucide.ShoppingBasket, "Deine Einkaufsliste",
-            "Einkaufsliste, Favoriten und gespeicherte Einstellungen gibt es mit Anmeldung.",
+            Lucide.ShoppingBasket, str.shopTitle,
+            str.shopGuestText,
         ) {
             Button(onClick = { model.showLogin = true }, shapes = ButtonDefaults.shapes()) {
                 Icon(Lucide.LogIn, null, Modifier.size(ButtonDefaults.IconSize))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text("Anmelden / Registrieren")
+                Text(str.signInOrRegister)
             }
         }
         return
@@ -656,7 +664,7 @@ private fun ShoppingScreen(model: AppModel) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, singleLine = true, shape = CircleShape,
-                placeholder = { Text("Neuer Eintrag …") }, leadingIcon = { Icon(Lucide.ListPlus, null) },
+                placeholder = { Text(str.shopNewEntry) }, leadingIcon = { Icon(Lucide.ListPlus, null) },
                 colors = OutlinedTextFieldDefaults.colors(
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -664,10 +672,10 @@ private fun ShoppingScreen(model: AppModel) {
                 ),
                 modifier = Modifier.weight(1f),
             )
-            FilledIconButton(onClick = submit, modifier = Modifier.size(56.dp)) { Icon(Lucide.Plus, "Hinzufügen") }
+            FilledIconButton(onClick = submit, modifier = Modifier.size(56.dp)) { Icon(Lucide.Plus, str.addDesc) }
         }
         if (model.shopping.isEmpty()) {
-            EmptyState(Lucide.ShoppingBasket, "Noch leer", "Füge oben etwas hinzu oder tippe bei einem Angebot auf „Liste“.")
+            EmptyState(Lucide.ShoppingBasket, str.shopEmptyTitle, str.shopEmptyText)
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(model.shopping, key = { it.id }) { item ->
@@ -687,7 +695,7 @@ private fun ShoppingScreen(model: AppModel) {
                             textDecoration = if (item.done) TextDecoration.LineThrough else null,
                             color = if (item.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
                         )
-                        IconButton(onClick = { model.deleteShopping(item) }) { Icon(Lucide.Trash2, "Löschen", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        IconButton(onClick = { model.deleteShopping(item) }) { Icon(Lucide.Trash2, str.delete, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
@@ -697,10 +705,6 @@ private fun ShoppingScreen(model: AppModel) {
 
 @Composable
 private fun LoginDialog(model: AppModel) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var register by remember { mutableStateOf(false) }
-    var showPw by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { model.showLogin = false },
         shape = MaterialTheme.shapes.extraLarge,
@@ -709,30 +713,7 @@ private fun LoginDialog(model: AppModel) {
                 Icon(Lucide.Leaf, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp))
             }
         },
-        title = { Text(if (register) "Konto anlegen" else "Willkommen zurück") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    email, { email = it }, label = { Text("E-Mail") }, singleLine = true, shape = MaterialTheme.shapes.large,
-                    leadingIcon = { Icon(Lucide.Mail, null) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                )
-                OutlinedTextField(
-                    password, { password = it }, label = { Text("Passwort (mind. 8 Zeichen)") }, singleLine = true, shape = MaterialTheme.shapes.large,
-                    leadingIcon = { Icon(Lucide.Lock, null) },
-                    trailingIcon = { IconButton(onClick = { showPw = !showPw }) { Icon(if (showPw) Lucide.EyeOff else Lucide.Eye, "Passwort anzeigen") } },
-                    visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
-                )
-                model.authError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                TextButton(onClick = { register = !register }) {
-                    Text(if (register) "Schon ein Konto? Anmelden" else "Neu hier? Konto anlegen")
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { model.authenticate(email, password, register) }, shapes = ButtonDefaults.shapes()) {
-                Text(if (register) "Registrieren" else "Anmelden")
-            }
-        },
-        dismissButton = { TextButton(onClick = { model.showLogin = false }) { Text("Abbrechen") } },
+        text = { AuthForm(model) },
+        confirmButton = { TextButton(onClick = { model.showLogin = false }) { Text(str.cancel) } },
     )
 }
