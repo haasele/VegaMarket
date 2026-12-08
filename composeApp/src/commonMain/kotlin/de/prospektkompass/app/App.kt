@@ -470,7 +470,8 @@ private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (o.imageUrl != null && o.dataSource == null) {
+            if (o.productId != null) ProductDataSection(model, o)
+            if (o.imageUrl != null && o.dataSource == null && !o.imageVerified) {
                 Text("Das Foto wurde automatisch über den Titel zugeordnet und kann abweichen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -483,6 +484,89 @@ private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Prüfstatus je Feld, Belege und Preisverlauf aus der Produktdatenbank. */
+@Composable
+private fun ProductDataSection(model: AppModel, o: Offer) {
+    val detail by produceState<ProductDetail?>(null, o.productId) { value = model.loadProduct(o.productId!!) }
+    val d = detail ?: return
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    HorizontalDivider()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Lucide.ShieldCheck, null, tint = MaterialTheme.colorScheme.primary)
+        Text("Datenqualität", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        VerifyChip("Einstufung", d.dietVerification)
+        VerifyChip("Zutaten", d.ingredientsVerification)
+        VerifyChip("Foto", d.images.firstOrNull { it.url == o.imageUrl }?.verification ?: Verification.UNVERIFIED)
+    }
+    d.verification?.let { v ->
+        Text(v.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        v.evidence.take(4).forEach { e ->
+            val host = e.url.removePrefix("https://").substringBefore('/')
+            Surface(onClick = { runCatching { uri.openUri(e.url) } }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(if (e.quoteFound) Lucide.CircleCheck else Lucide.CircleAlert, null, Modifier.size(18.dp),
+                        tint = if (e.quoteFound) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    Column {
+                        Text(host, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("„${e.quote}“", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(if (e.quoteFound) "Zitat auf der Seite gefunden" else "Zitat nicht auf der Seite gefunden", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            }
+        }
+    }
+    if (d.alternativeNames.isNotEmpty()) {
+        Text("Auch bekannt als: " + d.alternativeNames.take(5).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (d.priceHistory.size >= 2) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Lucide.TrendingDown, null, tint = MaterialTheme.colorScheme.primary)
+            Text("Preisverlauf", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+        PriceSpark(d.priceHistory.map { it.priceCents }, Modifier.fillMaxWidth().height(64.dp))
+        d.priceHistory.takeLast(6).reversed().forEach {
+            Text("${it.retailer.label} · ${it.validFrom} – ${it.validTo} · ${euro(it.priceCents)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun VerifyChip(label: String, v: Verification) {
+    val c = MaterialTheme.colorScheme
+    val (icon, text, bg, fg) = when (v) {
+        Verification.VERIFIED -> listOf(Lucide.ShieldCheck, "$label geprüft", c.primaryContainer, c.onPrimaryContainer)
+        Verification.DISPUTED -> listOf(Lucide.TriangleAlert, "$label strittig", c.errorContainer, c.onErrorContainer)
+        Verification.REJECTED -> listOf(Lucide.ShieldX, "$label abgelehnt", c.errorContainer, c.onErrorContainer)
+        Verification.UNVERIFIED -> listOf(Lucide.ShieldQuestionMark, "$label ungeprüft", c.surfaceVariant, c.onSurfaceVariant)
+    }
+    @Suppress("UNCHECKED_CAST")
+    Surface(color = bg as Color, contentColor = fg as Color, shape = CircleShape) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon as androidx.compose.ui.graphics.vector.ImageVector, null, Modifier.size(16.dp))
+            Text(text as String, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun PriceSpark(values: List<Int>, modifier: Modifier = Modifier) {
+    val line = MaterialTheme.colorScheme.primary
+    val dot = MaterialTheme.colorScheme.secondary
+    androidx.compose.foundation.Canvas(modifier) {
+        val lo = values.min().toFloat(); val hi = values.max().toFloat(); val span = (hi - lo).coerceAtLeast(1f)
+        val pts = values.mapIndexed { i, v ->
+            androidx.compose.ui.geometry.Offset(
+                if (values.size == 1) size.width / 2 else size.width * i / (values.size - 1),
+                size.height - 8f - (v - lo) / span * (size.height - 16f),
+            )
+        }
+        pts.zipWithNext { a, b -> drawLine(line, a, b, strokeWidth = 5f, cap = androidx.compose.ui.graphics.StrokeCap.Round) }
+        pts.forEach { drawCircle(dot, 7f, it) }
     }
 }
 
@@ -503,6 +587,7 @@ private fun DietBadge(o: Offer, s: DietStyle) {
         Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(dietIcon(o.diet), null, Modifier.size(16.dp))
             Text(s.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            if (o.dietVerified) Icon(Lucide.ShieldCheck, "geprüft", Modifier.size(16.dp))
         }
     }
 }

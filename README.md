@@ -39,6 +39,20 @@ ergeben "unklar", nie "vegan". Grenzen: Open Food Facts ist Community-gepflegt (
 Produkte haben dort eine Zutatenliste; viele Listen sind englisch oder lückenhaft. Herstellerverifizierte Daten gibt es nur
 über GS1/GDSN-Datenpools (kostenpflichtig, B2B) – nicht eingebunden.
 
+## Produktdatenbank und KI-Prüfung
+Jedes Angebot wird in einer eigenen Produktdatenbank (SQLite, Tabellen `product`, `product_name`, `product_image`, `product_price`,
+`verification_run`) zusammengeführt: EAN bzw. normalisierter Name → ein Produkt; ähnliche Namen werden als Aliase gesammelt,
+Preise je Händler/Woche als Historie, Foto/Zutaten/Einstufung mit Prüfstatus (`UNVERIFIED | VERIFIED | DISPUTED | REJECTED`).
+`GET /api/products/{id}` liefert alles inkl. Belegen und Preisverlauf.
+
+Eine KI (Claude + Websuche, `ClaudeProductVerifier`) prüft Produkte im Hintergrund (Standard 20/Stunde, `VERIFY_PER_HOUR`):
+Hersteller-/Händlerseiten, Zutatenliste, Foto (Bildvergleich). Die Aussagen der KI gelten erst als geprüft, wenn ihre
+wörtlichen Zitate **automatisch auf den genannten Seiten wiedergefunden** werden (`EvidenceChecker`, nur https, kein SSRF).
+`VerificationPolicy` entscheidet deterministisch: Widerspruch ohne Beleg → "unklar" (nie vegan); Lockerung nur mit Beleg und
+Sicherheit ≥ 0,9; geprüfte Daten werden nie von ungeprüften überschrieben. Jeder Lauf wird protokolliert.
+Voraussetzung: `ANTHROPIC_API_KEY` (oder `ant auth login`); `VERIFY=off` schaltet ab, `VERIFY_MODEL` wählt das Modell.
+**Kosten:** je Produkt ein Modellaufruf mit Websuche – bei 20/h sind das 480 Produkte/Tag; Rate vorher bewusst wählen.
+
 ## Die Modi
 | Modus | Zeigt | Besonderheit |
 |---|---|---|

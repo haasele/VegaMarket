@@ -122,6 +122,9 @@ class AppModel(private val scope: CoroutineScope) {
 
     // ---- Favoriten / Einkaufsliste (nur eingeloggt)
 
+    /** Produktdetails (Prüfstatus, Belege, Preis-Historie); null, wenn nicht ladbar. */
+    suspend fun loadProduct(id: Long): ProductDetail? = try { api.product(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+
     fun toggleFavorite(offer: Offer) {
         if (!loggedIn) { showLogin = true; return }
         val on = offer.id !in favorites

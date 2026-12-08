@@ -54,12 +54,22 @@ fun main() {
         local != null -> LocalImageResolver(local).also { println("Bildsuche: lokaler Katalog (${local.count()} Produkte)") }
         else -> OpenFoodFactsImageResolver().also { println("Bildsuche: Online-API (lokalen Katalog mit :server:importOff anlegen)") }
     }
-    val repo = OfferRepository(providers, resolver, local, imageDelayMs = if (local != null) 0 else 7_000)
+    val db = Db(config.dbUrl)
+    val store = ProductStore() // eigene Produktdatenbank (Stammdaten, Prüfstatus, Preis-Historie)
+    val repo = OfferRepository(providers, resolver, local, store, imageDelayMs = if (local != null) 0 else 7_000)
     runBlocking { repo.start() }
-    embeddedServer(Netty, port = config.port) { module(config, repo, Db(config.dbUrl)) }.start(wait = true)
+
+    // KI-Prüfung nur, wenn Zugangsdaten vorhanden sind (ANTHROPIC_API_KEY oder `ant auth login`) und nicht abgeschaltet
+    val verification = if (System.getenv("VERIFY") == "off") null else runCatching {
+        val perHour = (System.getenv("VERIFY_PER_HOUR")?.toIntOrNull() ?: 20).coerceAtLeast(1)
+        VerificationService(store, ClaudeProductVerifier(), EvidenceChecker(SafePageFetcher()), repo::reapplyStore, intervalMs = 3_600_000L / perHour)
+    }.onFailure { println("KI-Prüfung deaktiviert: ${it.message}") }.getOrNull()
+    verification?.start()?.also { println("KI-Prüfung aktiv (Modell ${System.getenv("VERIFY_MODEL") ?: "claude-opus-5-5"}, ${System.getenv("VERIFY_PER_HOUR") ?: 20}/h)") }
+
+    embeddedServer(Netty, port = config.port) { module(config, repo, db, store) }.start(wait = true)
 }
 
-fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db) {
+fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, store: ProductStore? = null) {
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
     install(CORS) {
         config.corsOrigins.forEach { allowHost(it.removePrefix("http://").removePrefix("https://"), listOf("http", "https")) }
@@ -87,6 +97,12 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db) {
     routing {
         route("/api") {
             get("/health") { call.respond(mapOf("status" to "ok")) }
+
+            // Öffentlich: Produktdetails mit Prüfstatus je Feld und Preis-Historie
+            get("/products/{id}") {
+                val d = call.parameters["id"]?.toLongOrNull()?.let { store?.detail(it) }
+                if (d == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("Produkt nicht gefunden")) else call.respond(d)
+            }
 
             // Öffentlich: Gäste sehen Angebote und können Modi nutzen, aber nichts speichern.
             get("/offers") {

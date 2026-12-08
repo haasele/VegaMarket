@@ -40,6 +40,8 @@ class Api(private val baseUrl: String, private val token: () -> String?) {
             parameter("showUnclear", showUnclear)
         }.check().body()
 
+    suspend fun product(id: Long): ProductDetail = http.get("$baseUrl/api/products/$id").check().body()
+
     suspend fun login(email: String, password: String): AuthResponse =
         http.post("$baseUrl/api/auth/login") { contentType(ContentType.Application.Json); setBody(AuthRequest(email, password)) }.check().body()
 

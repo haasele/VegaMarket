@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.exposed.jdbc)
     implementation(libs.sqlite.jdbc)
     implementation(libs.bcrypt)
+    implementation("com.anthropic:anthropic-java:3.18.0") // KI-Produktprüfung (Claude + Websuche)
     implementation(libs.logback)
 
     testImplementation(libs.ktor.server.test.host)

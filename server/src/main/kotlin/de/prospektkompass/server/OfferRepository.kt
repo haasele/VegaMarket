@@ -21,6 +21,7 @@ class OfferRepository(
     private val providers: List<OfferProvider>,
     private val images: ImageResolver? = null,
     private val catalog: ProductCatalog? = null,
+    private val store: ProductStore? = null,
     private val imageDelayMs: Long = 7_000, // Open Food Facts erlaubt nur wenige Suchen pro Minute
     private val imageRetryMs: Long = 60_000,
 ) {
@@ -58,7 +59,7 @@ class OfferRepository(
         for (p in providers) {
             try {
                 val raw = p.fetch()
-                fresh += raw.filter { it.validTo >= today }.map(::classify)
+                fresh += raw.filter { it.validTo >= today }.map(::classify).map { store?.ingest(it) ?: it }
                 log.info("Provider {}: {} Angebote", p.name, raw.size)
             } catch (e: Exception) {
                 // Ein kaputter Provider soll die anderen nicht mitreißen; alte Daten dieses Providers bleiben.
@@ -69,6 +70,12 @@ class OfferRepository(
         offers = fresh.distinctBy { it.id }
         generatedAt = Instant.now().toString()
         startImageLookup()
+    }
+
+    /** Wendet den aktuellen Datenbankstand (z. B. neue Prüfergebnisse) auf die ausgelieferten Angebote an. */
+    fun reapplyStore() {
+        val st = store ?: return
+        offers = offers.map { st.ingest(it) }
     }
 
     /** Sucht im Hintergrund Fotos für Angebote ohne Bild; die Angebote werden Stück für Stück aktualisiert. */
@@ -83,7 +90,7 @@ class OfferRepository(
                 try {
                     val url = resolver.resolve(o.title, o.brand)
                     imageCache[key] = java.util.Optional.ofNullable(url) // "nichts gefunden" ist ein gültiges Ergebnis
-                    if (url != null) offers = offers.map { if (imageKey(it.title, it.brand) == key) it.copy(imageUrl = url) else it }
+                    if (url != null) offers = offers.map { if (imageKey(it.title, it.brand) == key) it.copy(imageUrl = url).let { c -> store?.ingest(c) ?: c } else it }
                     failures = 0
                     delay(imageDelayMs)
                 } catch (e: ImageLookupException) {

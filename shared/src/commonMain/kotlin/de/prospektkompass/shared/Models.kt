@@ -82,6 +82,47 @@ data class Offer(
     val ingredientsReliable: Boolean = false,
     /** Name der Datenquelle für Zutaten/Foto, z. B. "Open Food Facts". */
     val dataSource: String? = null,
+    /** Eintrag in der Produktdatenbank (Stammdaten, Preis-Historie, Prüfstatus). */
+    val productId: Long? = null,
+    /** Einstufung (vegan/vegetarisch/tierisch) wurde unabhängig geprüft und mit Quellen belegt. */
+    val dietVerified: Boolean = false,
+    /** Foto wurde geprüft (zeigt wirklich dieses Produkt). */
+    val imageVerified: Boolean = false,
+)
+
+/** Prüfstatus eines Datenfeldes in der Produktdatenbank. */
+@Serializable
+enum class Verification { UNVERIFIED, VERIFIED, DISPUTED, REJECTED }
+
+@Serializable
+data class PricePoint(val retailer: Retailer, val priceCents: Int, val originalPriceCents: Int? = null, val unit: String? = null, val validFrom: String, val validTo: String)
+
+@Serializable
+data class ProductImageInfo(val url: String, val source: String, val verification: Verification)
+
+@Serializable
+data class EvidenceInfo(val url: String, val quote: String, val quoteFound: Boolean)
+
+@Serializable
+data class ProductVerificationInfo(val checkedAt: String, val model: String, val summary: String, val evidence: List<EvidenceInfo> = emptyList())
+
+/** Alles, was die Datenbank zu einem Produkt weiß – inkl. Prüfstatus je Feld und Preis-Historie. */
+@Serializable
+data class ProductDetail(
+    val id: Long,
+    val ean: String? = null,
+    val name: String,
+    val brand: String? = null,
+    val alternativeNames: List<String> = emptyList(),
+    val images: List<ProductImageInfo> = emptyList(),
+    val ingredients: String? = null,
+    val ingredientsVerification: Verification = Verification.UNVERIFIED,
+    val diet: Diet,
+    val dietConfidence: Double,
+    val dietReason: String,
+    val dietVerification: Verification = Verification.UNVERIFIED,
+    val verification: ProductVerificationInfo? = null,
+    val priceHistory: List<PricePoint> = emptyList(),
 )
 
 @Serializable
