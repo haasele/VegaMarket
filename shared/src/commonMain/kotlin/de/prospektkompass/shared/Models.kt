@@ -44,6 +44,8 @@ data class RawOffer(
     val imageUrl: String? = null,
     /** Kategorie des Providers, falls vorhanden (hilft bei Non-Food-Erkennung). */
     val category: String? = null,
+    /** Barcode (EAN-13/EAN-8/UPC-A), falls die Quelle ihn liefert: ermöglicht exakte Zuordnung zu Produktdaten. */
+    val ean: String? = null,
 )
 
 @Serializable
@@ -72,6 +74,14 @@ data class Offer(
     val diet: Diet,
     val confidence: Double,
     val reason: String,
+    /** Geprüfte EAN (nur wenn gültig). */
+    val ean: String? = null,
+    /** Zutatenliste aus dem Produktkatalog (nur bei exakter EAN-Zuordnung), sonst null. */
+    val ingredients: String? = null,
+    /** Als vollständig/verlässlich markiert? Nur dann stützt sie ein "vegan". */
+    val ingredientsReliable: Boolean = false,
+    /** Name der Datenquelle für Zutaten/Foto, z. B. "Open Food Facts". */
+    val dataSource: String? = null,
 )
 
 @Serializable

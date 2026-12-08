@@ -54,7 +54,7 @@ fun main() {
         local != null -> LocalImageResolver(local).also { println("Bildsuche: lokaler Katalog (${local.count()} Produkte)") }
         else -> OpenFoodFactsImageResolver().also { println("Bildsuche: Online-API (lokalen Katalog mit :server:importOff anlegen)") }
     }
-    val repo = OfferRepository(providers, resolver, imageDelayMs = if (local != null) 0 else 7_000)
+    val repo = OfferRepository(providers, resolver, local, imageDelayMs = if (local != null) 0 else 7_000)
     runBlocking { repo.start() }
     embeddedServer(Netty, port = config.port) { module(config, repo, Db(config.dbUrl)) }.start(wait = true)
 }

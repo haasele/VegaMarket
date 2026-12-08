@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -185,6 +186,8 @@ private fun modeIcon(m: ViewMode) = when (m) {
 
 @Composable
 private fun OffersScreen(model: AppModel) {
+    var selected by remember { mutableStateOf<Offer?>(null) }
+    selected?.let { o -> OfferDetailSheet(model, o) { selected = null } }
     // Bilder der ersten Treffer vorab laden, damit sie beim Scrollen schon im Cache sind
     val ctx = LocalPlatformContext.current
     LaunchedEffect(model.offers) {
@@ -209,7 +212,7 @@ private fun OffersScreen(model: AppModel) {
             }
         }
         itemsIndexed(model.offers, key = { _, o -> o.id }) { index, o ->
-            OfferCard(model, o, index, Modifier.animateItem(
+            OfferCard(model, o, index, { selected = o }, Modifier.animateItem(
                 fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                 placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                 fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -314,7 +317,7 @@ private fun dietStyle(o: Offer): DietStyle {
 }
 
 @Composable
-private fun OfferCard(model: AppModel, o: Offer, index: Int, modifier: Modifier = Modifier) {
+private fun OfferCard(model: AppModel, o: Offer, index: Int, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val style = dietStyle(o)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -328,7 +331,7 @@ private fun OfferCard(model: AppModel, o: Offer, index: Int, modifier: Modifier 
     }
 
     ElevatedCard(
-        onClick = {}, interactionSource = interaction, shape = MaterialTheme.shapes.extraLarge,
+        onClick = onOpen, interactionSource = interaction, shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = modifier.fillMaxWidth().graphicsLayer {
             val s = (0.85f + 0.15f * enter.value) * press
@@ -416,6 +419,70 @@ private fun OfferImage(o: Offer, style: DietStyle) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 2.dp),
         )
+    }
+}
+
+@Composable
+private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
+    val style = dietStyle(o)
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(180.dp).clip(MaterialTheme.shapes.extraLarge)
+                    .background(Brush.verticalGradient(listOf(style.container, MaterialTheme.colorScheme.surfaceContainerLow))),
+                contentAlignment = Alignment.Center,
+            ) { OfferImage(o, style) }
+            Text(o.retailer.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(o.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            o.brand?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (model.mode != ViewMode.VEGAN_ONLY) DietBadge(o, style)
+                o.priceCents?.let { Text(euro(it), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold) }
+                o.unit?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            if (model.mode != ViewMode.VEGAN_ONLY) {
+                Text(o.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Lucide.ScrollText, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Zutaten", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            }
+            if (o.ingredients != null) {
+                Text(o.ingredients!!, style = MaterialTheme.typography.bodyLarge)
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                        Icon(Lucide.Info, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Quelle: ${o.dataSource ?: "Produktkatalog"} (Community-gepflegt, ohne Gewähr) · exakt über Barcode ${o.ean} zugeordnet" +
+                                if (o.ingredientsReliable) " · Zutatenliste als vollständig markiert." else " · Zutatenliste nicht als vollständig markiert – bitte Packung prüfen.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    if (o.ean == null) "Für dieses Angebot liegt kein Barcode vor, daher gibt es keine geprüfte Zutatenliste."
+                    else "Zum Barcode ${o.ean} ist keine Zutatenliste im Produktkatalog hinterlegt.",
+                    style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (o.imageUrl != null && o.dataSource == null) {
+                Text("Das Foto wurde automatisch über den Titel zugeordnet und kann abweichen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { model.addToShopping(o) }, shapes = ButtonDefaults.shapes()) {
+                    Icon(Lucide.Plus, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("Auf die Liste")
+                }
+                FilledTonalButton(onClick = { model.toggleFavorite(o) }, shapes = ButtonDefaults.shapes()) {
+                    Icon(Lucide.Heart, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(if (o.id in model.favorites) "Gemerkt" else "Merken")
+                }
+            }
+        }
     }
 }
 

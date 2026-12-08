@@ -2,6 +2,8 @@ package de.prospektkompass.server
 
 import de.prospektkompass.server.providers.OfferProvider
 import de.prospektkompass.shared.DietClassifier
+import de.prospektkompass.shared.Ean
+import de.prospektkompass.shared.IngredientEvidence
 import de.prospektkompass.shared.Offer
 import de.prospektkompass.shared.RawOffer
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +20,7 @@ import kotlin.time.Duration.Companion.hours
 class OfferRepository(
     private val providers: List<OfferProvider>,
     private val images: ImageResolver? = null,
+    private val catalog: ProductCatalog? = null,
     private val imageDelayMs: Long = 7_000, // Open Food Facts erlaubt nur wenige Suchen pro Minute
     private val imageRetryMs: Long = 60_000,
 ) {
@@ -75,7 +78,7 @@ class OfferRepository(
         enrichJob = scope.launch {
             var failures = 0
             while (failures < 5) {
-                val o = offers.firstOrNull { it.imageUrl == null && !imageCache.containsKey(imageKey(it.title, it.brand)) } ?: return@launch
+                val o = offers.firstOrNull { it.imageUrl == null && it.dataSource == null && !imageCache.containsKey(imageKey(it.title, it.brand)) } ?: return@launch
                 val key = imageKey(o.title, o.brand)
                 try {
                     val url = resolver.resolve(o.title, o.brand)
@@ -94,13 +97,22 @@ class OfferRepository(
     }
 
     private fun classify(r: RawOffer): Offer {
-        val c = DietClassifier.classify(r.title, r.description, r.brand, r.category)
+        // Exakte Zuordnung per Barcode (falls die Quelle einen liefert und er gültig ist) – verlässlicher als jede Titelsuche
+        val ean = Ean.normalize(r.ean)
+        val hit = ean?.let { catalog?.byEan(it) }
+        var c = DietClassifier.classify(r.title, r.description, r.brand, r.category)
+        if (hit != null) c = IngredientEvidence.refine(c, IngredientEvidence.verdictFromOffTags(hit.analysisTags), hit.ingredientsCompleted)
         return Offer(
             id = r.id, retailer = r.retailer, title = r.title, description = r.description, brand = r.brand,
             priceCents = r.priceCents, originalPriceCents = r.originalPriceCents, unit = r.unit,
             validFrom = r.validFrom, validTo = r.validTo,
-            imageUrl = r.imageUrl ?: imageCache[imageKey(r.title, r.brand)]?.orElse(null), category = r.category,
+            imageUrl = r.imageUrl ?: hit?.imageUrl?.takeIf { it.isNotBlank() } ?: imageCache[imageKey(r.title, r.brand)]?.orElse(null),
+            category = r.category,
             diet = c.diet, confidence = c.confidence, reason = c.reason,
+            ean = ean,
+            ingredients = hit?.ingredients?.takeIf { it.isNotBlank() },
+            ingredientsReliable = hit?.ingredientsCompleted ?: false,
+            dataSource = if (hit != null) "Open Food Facts" else null,
         )
     }
 }

@@ -28,6 +28,17 @@ Ohne Katalog fällt der Server auf die Online-API von Open Food Facts zurück (l
 `IMAGE_LOOKUP=off` schaltet die Bildsuche ab. Daten: Open Food Facts (ODbL), Fotos CC-BY-SA – die App nennt die Quelle.
 Regelmäßig neu importieren (z. B. wöchentlich per Cron). Fotos werden weiterhin von images.openfoodfacts.org geladen.
 
+## EAN-Zuordnung und Zutatenlisten
+Liefert eine Quelle einen Barcode (`RawOffer.ean`; EAN-13/8, UPC-A, Prüfziffer wird kontrolliert), wird das Angebot **exakt**
+dem Katalogprodukt zugeordnet: Foto, Zutatenliste und die Zutatenanalyse (vegan/vegetarisch) kommen dann von dort.
+Ohne EAN bleibt es bei der Titelsuche (nur Foto, markiert als "kann abweichen"; nie Zutaten).
+
+Regeln (`IngredientEvidence`, getestet): Negative Belege (enthält Tierisches) gelten immer; ein positives "vegan" nur bei als
+vollständig markierter Zutatenliste (Open-Food-Facts-Status `ingredients-completed`); Widersprüche zwischen Titel und Zutaten
+ergeben "unklar", nie "vegan". Grenzen: Open Food Facts ist Community-gepflegt (ohne Gewähr); nur ca. 30 % der deutschen
+Produkte haben dort eine Zutatenliste; viele Listen sind englisch oder lückenhaft. Herstellerverifizierte Daten gibt es nur
+über GS1/GDSN-Datenpools (kostenpflichtig, B2B) – nicht eingebunden.
+
 ## Die Modi
 | Modus | Zeigt | Besonderheit |
 |---|---|---|
