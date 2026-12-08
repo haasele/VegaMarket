@@ -77,6 +77,25 @@ Ohne vollständige Konfiguration läuft die KI-Stufe nicht (der Server meldet be
   Alle Texte stehen in `Strings.kt` (der Compiler erzwingt Vollständigkeit je Sprache). Begründungen und Fehler kommen vom Server als
   sprachneutrale Schlüssel (`Reasons`, `ErrorResponse.code`) und werden erst in der App übersetzt; die KI schreibt Begründungen auf Englisch.
 
+## Admin-Panel und Melde-System
+**Admin-Panel** unter `/admin` (eigene Seite des Servers, Anmeldung mit dem normalen Konto). Admin ist nur, wessen E-Mail in
+`ADMIN_EMAILS` steht (kommagetrennt) – nie per Datenbankfeld oder Anfrage; ohne die Variable ist das Panel gesperrt.
+**Wichtig:** Das Konto muss vor dem Start der Öffentlichkeit registriert sein (E-Mail-Adressen werden nicht bestätigt, sonst könnte
+jemand die Admin-Adresse zuerst registrieren). Das Panel kann: Produkte anlegen, bearbeiten (Name, Marke, EAN, Kategorie), archivieren
+(ausgeblendet, Daten bleiben), löschen (endgültig; EAN/Namen werden gesperrt, damit der nächste Prospekt sie nicht neu anlegt),
+Einstufung und Zutaten setzen und als geprüft markieren, Bilder hinzufügen/als Hauptbild setzen/ablehnen, Namen und ähnliche Namen
+pflegen, Preise korrigieren (korrigierte Preise sind gesperrt und werden vom Prospekt nicht überschrieben), die KI-Prüfung starten
+und alles im Protokoll nachlesen. Ein vom Admin gesetzter Name ersetzt den Prospekt-Titel in der Anzeige.
+Sicherheit: strenge CSP (nur eigene Skripte), Inhalte werden nur als Text gerendert (kein HTML aus Nutzer-Freitext), alle Änderungen
+werden protokolliert (`admin_audit`).
+
+**Melden:** In der Produktansicht der App gibt es "Problem melden" (nur angemeldet, damit jede Person einmal zählt). Vorlagen:
+Name/Beschreibung falsch, Einstufung falsch (mit Vorschlag vegan/vegetarisch/tierisch), Preis falsch (richtiger Preis und/oder Text),
+Bild falsch, Zutaten falsch, Sonstiges. Dieselbe Person kann denselben Typ nur einmal melden (erneutes Melden aktualisiert),
+höchstens 30 Meldungen pro Tag. Ab `REPORT_THRESHOLD` (Standard 3) **verschiedenen** Personen mit offener Meldung erscheint das Produkt in der
+Admin-Warteschlange (Reiter "Meldungen"), mit "Vorschlag übernehmen"-Knöpfen für Einstufung und Preis; "Alle erledigen/ablehnen"
+schließt die Meldungen ab, danach zählen neue Meldungen von vorn. Meldende erscheinen im Panel nur maskiert (`a***@mail.de`).
+
 ## Die Modi
 | Modus | Zeigt | Besonderheit |
 |---|---|---|

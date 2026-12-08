@@ -4,6 +4,7 @@ import de.prospektkompass.shared.*
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.neq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
@@ -34,9 +35,20 @@ object ProductTable : Table("product") {
     val verificationSummary = text("verification_summary").nullable()
     val verificationEvidence = text("verification_evidence").nullable() // JSON: List<EvidenceInfo>
 
+    val archived = bool("archived").default(false)
+    /** Name wurde vom Admin festgelegt: wird statt des Prospekt-Titels angezeigt. */
+    val nameLocked = bool("name_locked").default(false)
+
     val createdAt = varchar("created_at", 40)
     val updatedAt = varchar("updated_at", 40)
     override val primaryKey = PrimaryKey(id)
+}
+
+/** Gelöschte Produkte (EAN/Name): kommen beim nächsten Prospekt-Import nicht wieder. */
+object ProductTombstones : Table("product_tombstone") {
+    val key = varchar("key", 300)
+    val deletedAt = varchar("deleted_at", 40)
+    override val primaryKey = PrimaryKey(key)
 }
 
 /** Alle bekannten Schreibweisen/ähnlichen Namen eines Produkts (normalisiert zum Abgleich). */
@@ -54,6 +66,8 @@ object ProductImages : Table("product_image") {
     val url = varchar("url", 1000)
     val origin = varchar("source", 32)
     val verification = varchar("verification", 16).default(Verification.UNVERIFIED.name)
+    /** Hauptbild (vom Admin gesetzt): wird vor allen anderen ausgeliefert */
+    val primary = bool("is_primary").default(false)
     init { uniqueIndex(productId, url) }
     override val primaryKey = PrimaryKey(id)
 }
@@ -69,6 +83,8 @@ object ProductPrices : Table("product_price") {
     val validFrom = varchar("valid_from", 10)
     val validTo = varchar("valid_to", 10)
     val observedAt = varchar("observed_at", 40)
+    /** Vom Admin gesetzt/korrigiert: überschreibt den Preis aus dem Prospekt für diesen Händler und Zeitraum. */
+    val locked = bool("locked").default(false)
     init { uniqueIndex(productId, retailer, validFrom, priceCents) }
     override val primaryKey = PrimaryKey(id)
 }
@@ -108,9 +124,12 @@ class ProductStore {
      * und liefert das Angebot zurück, angereichert um den aktuellen Prüfstatus. Geprüfte Daten werden nie von
      * ungeprüften überschrieben; abgelehnte Fotos werden nicht mehr ausgeliefert.
      */
-    fun ingest(o: Offer, corroboration: Corroboration.Outcome? = null): Offer = transaction {
+    fun ingest(o: Offer, corroboration: Corroboration.Outcome? = null): Offer? = transaction {
         val ean = o.ean
         val aliasKey = norm(listOfNotNull(o.brand, o.title).joinToString(" "))
+        // Gelöscht (Tombstone): nicht wieder anlegen und nicht anzeigen
+        val tomb = listOfNotNull(ean?.let { "ean:$it" }, "name:$aliasKey")
+        if (!ProductTombstones.selectAll().where { ProductTombstones.key inList tomb }.empty()) return@transaction null
         val existing: Long? =
             (ean?.let { e -> ProductTable.selectAll().where { ProductTable.ean eq e }.singleOrNull()?.get(ProductTable.id) })
                 ?: ProductNames.selectAll().where { ProductNames.normName eq aliasKey }.map { it[ProductNames.productId] }.distinct()
@@ -126,6 +145,7 @@ class ProductStore {
         }[ProductTable.id]
 
         var row = ProductTable.selectAll().where { ProductTable.id eq pid }.single()
+        if (row[ProductTable.archived]) return@transaction null // archiviert: bleibt in der Datenbank, wird nicht angezeigt
         // EAN nachtragen, falls das Produkt bisher nur per Namen bekannt war
         if (row[ProductTable.ean] == null && ean != null && ProductTable.selectAll().where { ProductTable.ean eq ean }.empty()) {
             ProductTable.update({ ProductTable.id eq pid }) { it[ProductTable.ean] = ean }
@@ -159,8 +179,11 @@ class ProductStore {
                 it[origin] = if (o.dataSource != null) "open-food-facts" else "title-match"
             }
         }
-        // Preis-Historie
-        o.priceCents?.let { price ->
+        // Preis-Historie; ein vom Admin korrigierter (gesperrter) Preis hat Vorrang vor dem Prospekt
+        val lockedPrice = ProductPrices.selectAll().where {
+            (ProductPrices.productId eq pid) and (ProductPrices.retailer eq o.retailer.name) and (ProductPrices.validFrom eq o.validFrom) and ProductPrices.locked
+        }.firstOrNull()
+        if (lockedPrice == null) o.priceCents?.let { price ->
             ProductPrices.insertIgnore {
                 it[productId] = pid; it[retailer] = o.retailer.name; it[priceCents] = price
                 it[originalPriceCents] = o.originalPriceCents; it[unit] = o.unit
@@ -170,12 +193,15 @@ class ProductStore {
 
         row = ProductTable.selectAll().where { ProductTable.id eq pid }.single()
         val imgs = ProductImages.selectAll().where { ProductImages.productId eq pid }.toList()
-        val verifiedImg = imgs.firstOrNull { it[ProductImages.verification] == Verification.VERIFIED.name }
+        val primaryImg = imgs.firstOrNull { it[ProductImages.primary] && it[ProductImages.verification] != Verification.REJECTED.name }
+        val verifiedImg = primaryImg ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.VERIFIED.name }
         val offeredOk = o.imageUrl?.takeIf { u -> imgs.none { it[ProductImages.url] == u && it[ProductImages.verification] == Verification.REJECTED.name } }
         val usable = verifiedImg?.get(ProductImages.url) ?: offeredOk
             ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.UNVERIFIED.name }?.get(ProductImages.url)?.takeIf { o.imageUrl != null }
         val dv = Verification.valueOf(row[ProductTable.dietVerification])
-        o.copy(
+        (if (row[ProductTable.nameLocked]) o.copy(title = row[ProductTable.name]) else o).let { base ->
+            if (lockedPrice != null) base.copy(priceCents = lockedPrice[ProductPrices.priceCents], originalPriceCents = lockedPrice[ProductPrices.originalPriceCents], unit = lockedPrice[ProductPrices.unit]) else base
+        }.copy(
             productId = pid,
             imageUrl = usable,
             imageVerified = usable != null && imgs.any { it[ProductImages.url] == usable && it[ProductImages.verification] == Verification.VERIFIED.name },
@@ -200,6 +226,15 @@ class ProductStore {
                         .firstOrNull()?.get(ProductImages.url),
                 )
             }
+    }
+
+    /** Ein einzelnes Produkt für die KI-Prüfung (z. B. auf Knopfdruck im Admin-Panel). */
+    fun forVerification(id: Long): ProductToVerify? = transaction {
+        val it = ProductTable.selectAll().where { ProductTable.id eq id }.singleOrNull() ?: return@transaction null
+        ProductToVerify(
+            id, it[ProductTable.ean], it[ProductTable.name], it[ProductTable.brand], it[ProductTable.ingredients], Diet.valueOf(it[ProductTable.diet]),
+            ProductImages.selectAll().where { (ProductImages.productId eq id) and (ProductImages.verification neq Verification.REJECTED.name) }.firstOrNull()?.get(ProductImages.url),
+        )
     }
 
     fun logRun(productId: Long, model: String, status: String, summary: String?, raw: String?) = transaction {

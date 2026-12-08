@@ -1,0 +1,358 @@
+'use strict';
+/*
+ * Prospekt-Kompass Admin. Keine Frameworks, keine Inline-Skripte (strenge CSP).
+ * Alle Inhalte werden per DOM-API (textContent) aufgebaut, nie als HTML – Nutzer-Freitext aus Meldungen kann so kein Script einschleusen.
+ */
+
+// ------------------------------------------------------------------ Texte (en/de)
+const TX = {
+  en: {
+    title: 'Admin', signIn: 'Sign in', signOut: 'Sign out', email: 'Email', password: 'Password', notAdmin: 'This account is not an administrator.',
+    products: 'Products', reports: 'Reports', audit: 'Audit log', search: 'Search name, brand, EAN…', fAll: 'All', fUnverified: 'Unverified', fDisputed: 'Disputed',
+    fArchived: 'Archived', fReported: 'With open reports', newProduct: 'New product', name: 'Name', brand: 'Brand', ean: 'EAN', category: 'Category', diet: 'Classification',
+    status: 'Status', reportsCol: 'Reports', total: 'total', prev: 'Previous', next: 'Next', page: 'Page', empty: 'Nothing here.', close: 'Close',
+    archive: 'Archive', unarchive: 'Unarchive', del: 'Delete', delConfirm: 'Delete this product permanently? It will not be re-imported from flyers.',
+    aiCheck: 'Run AI check', aiRunning: 'AI check running… this can take a minute', saved: 'Saved', save: 'Save', create: 'Create',
+    basics: 'Basics', classification: 'Classification', reason: 'Reason (optional)', reasonHint: 'Leave empty for the default text',
+    saveClass: 'Save classification (marks it as verified by you)', ingredients: 'Ingredients', ingredientsSave: 'Save ingredients (marks them as verified by you)',
+    verifiedBy: 'Confirmed by', images: 'Images', addImage: 'Add image by URL (https)', makePrimary: 'Make primary', primary: 'Primary', verify: 'Verify',
+    reject: 'Reject', remove: 'Remove', names: 'Names / similar names', addName: 'Add name', prices: 'Price history', retailer: 'Retailer', price: 'Price (€)',
+    original: 'Was (€)', unit: 'Unit', from: 'From', to: 'To', locked: 'corrected', addPrice: 'Add price', evidence: 'AI evidence', runs: 'Check history',
+    openReports: 'Open reports', applyDiet: 'Apply suggested classification', applyPrice: 'Apply suggested price to latest price', resolve: 'Resolve all',
+    dismiss: 'Dismiss all', note: 'Note (optional)', allReports: 'Include products below the threshold', queueInfo: 'Products appear here when at least {n} different users reported them.',
+    users: 'users', openProduct: 'Open product', when: 'When', admin: 'Admin', action: 'Action', product: 'Product', details: 'Details',
+    verification: 'Verification', verified: 'Verified', unverified: 'Unverified', disputed: 'Disputed', rejected: 'Rejected', makeVerified: 'Verify', makeUnverified: 'Reset',
+    quoteFound: 'quote found', quoteMissing: 'quote NOT found', priceHint: 'Corrected prices are locked: the flyer will not overwrite them.',
+    isNonFood: 'Non-food', unknown: 'Unclear', vegan: 'Vegan', vegetarian: 'Vegetarian', animal: 'Animal-based',
+    r_WRONG_NAME: 'Wrong name/description', r_WRONG_CATEGORY: 'Wrong classification', r_WRONG_PRICE: 'Wrong price', r_WRONG_IMAGE: 'Wrong image',
+    r_WRONG_INGREDIENTS: 'Wrong ingredients', r_OTHER: 'Other', suggests: 'suggests', noPrice: 'no price',
+    e_invalid_ean: 'Invalid EAN (check digit)', e_ean_taken: 'This EAN belongs to another product', e_invalid_name: 'Name is required (max. 255 characters)',
+    e_invalid_image_url: 'Image URL must be https', e_invalid_price: 'Invalid price', e_invalid_date: 'Invalid date (YYYY-MM-DD)', e_price_conflict: 'A price for this retailer, date and amount already exists',
+    e_forbidden: 'Administrator access required', e_unauthorized: 'Please sign in', e_ai_unavailable: 'AI verification is not configured on the server', e_not_found: 'Not found', e_bad_credentials: 'Wrong email or password',
+  },
+  de: {
+    title: 'Admin', signIn: 'Anmelden', signOut: 'Abmelden', email: 'E-Mail', password: 'Passwort', notAdmin: 'Dieses Konto ist kein Administrator.',
+    products: 'Produkte', reports: 'Meldungen', audit: 'Protokoll', search: 'Name, Marke, EAN suchen…', fAll: 'Alle', fUnverified: 'Ungeprüft', fDisputed: 'Strittig',
+    fArchived: 'Archiviert', fReported: 'Mit offenen Meldungen', newProduct: 'Neues Produkt', name: 'Name', brand: 'Marke', ean: 'EAN', category: 'Kategorie', diet: 'Einstufung',
+    status: 'Status', reportsCol: 'Meldungen', total: 'gesamt', prev: 'Zurück', next: 'Weiter', page: 'Seite', empty: 'Nichts vorhanden.', close: 'Schließen',
+    archive: 'Archivieren', unarchive: 'Wiederherstellen', del: 'Löschen', delConfirm: 'Dieses Produkt endgültig löschen? Es wird aus Prospekten nicht neu importiert.',
+    aiCheck: 'KI-Prüfung starten', aiRunning: 'KI-Prüfung läuft … das kann eine Minute dauern', saved: 'Gespeichert', save: 'Speichern', create: 'Anlegen',
+    basics: 'Stammdaten', classification: 'Einstufung', reason: 'Begründung (optional)', reasonHint: 'Leer lassen für den Standardtext',
+    saveClass: 'Einstufung speichern (gilt als von dir geprüft)', ingredients: 'Zutaten', ingredientsSave: 'Zutaten speichern (gelten als von dir geprüft)',
+    verifiedBy: 'Bestätigt durch', images: 'Bilder', addImage: 'Bild per URL hinzufügen (https)', makePrimary: 'Als Hauptbild', primary: 'Hauptbild', verify: 'Prüfen',
+    reject: 'Ablehnen', remove: 'Entfernen', names: 'Namen / ähnliche Namen', addName: 'Name hinzufügen', prices: 'Preisverlauf', retailer: 'Händler', price: 'Preis (€)',
+    original: 'Vorher (€)', unit: 'Einheit', from: 'Von', to: 'Bis', locked: 'korrigiert', addPrice: 'Preis hinzufügen', evidence: 'KI-Belege', runs: 'Prüfverlauf',
+    openReports: 'Offene Meldungen', applyDiet: 'Vorgeschlagene Einstufung übernehmen', applyPrice: 'Vorgeschlagenen Preis beim neuesten Preis übernehmen', resolve: 'Alle erledigen',
+    dismiss: 'Alle ablehnen', note: 'Notiz (optional)', allReports: 'Auch Produkte unter der Schwelle zeigen', queueInfo: 'Produkte erscheinen hier, sobald mindestens {n} verschiedene Nutzer sie gemeldet haben.',
+    users: 'Nutzer', openProduct: 'Produkt öffnen', when: 'Wann', admin: 'Admin', action: 'Aktion', product: 'Produkt', details: 'Details',
+    verification: 'Prüfung', verified: 'Geprüft', unverified: 'Ungeprüft', disputed: 'Strittig', rejected: 'Abgelehnt', makeVerified: 'Prüfen', makeUnverified: 'Zurücksetzen',
+    quoteFound: 'Zitat gefunden', quoteMissing: 'Zitat NICHT gefunden', priceHint: 'Korrigierte Preise sind gesperrt: der Prospekt überschreibt sie nicht.',
+    isNonFood: 'Non-Food', unknown: 'Unklar', vegan: 'Vegan', vegetarian: 'Vegetarisch', animal: 'Tierisch',
+    r_WRONG_NAME: 'Name/Beschreibung falsch', r_WRONG_CATEGORY: 'Falsche Einstufung', r_WRONG_PRICE: 'Preis falsch', r_WRONG_IMAGE: 'Falsches Bild',
+    r_WRONG_INGREDIENTS: 'Falsche Zutaten', r_OTHER: 'Sonstiges', suggests: 'schlägt vor', noPrice: 'kein Preis',
+    e_invalid_ean: 'Ungültige EAN (Prüfziffer)', e_ean_taken: 'Diese EAN gehört zu einem anderen Produkt', e_invalid_name: 'Name erforderlich (max. 255 Zeichen)',
+    e_invalid_image_url: 'Bild-URL muss https sein', e_invalid_price: 'Ungültiger Preis', e_invalid_date: 'Ungültiges Datum (JJJJ-MM-TT)', e_price_conflict: 'Für diesen Händler, dieses Datum und diesen Betrag gibt es schon einen Preis',
+    e_forbidden: 'Administratorrechte erforderlich', e_unauthorized: 'Bitte anmelden', e_ai_unavailable: 'KI-Prüfung ist auf dem Server nicht konfiguriert', e_not_found: 'Nicht gefunden', e_bad_credentials: 'E-Mail oder Passwort falsch',
+  },
+};
+let lang = sessionStorage.getItem('adm.lang') || ((navigator.language || 'en').toLowerCase().startsWith('de') ? 'de' : 'en');
+const t = (k, p) => { let s = (TX[lang][k] ?? TX.en[k] ?? k); if (p) for (const [a, b] of Object.entries(p)) s = s.replace('{' + a + '}', b); return s; };
+const DIETS = ['UNKNOWN', 'VEGAN', 'VEGETARIAN', 'ANIMAL', 'NON_FOOD'];
+const dietName = d => ({ UNKNOWN: t('unknown'), VEGAN: t('vegan'), VEGETARIAN: t('vegetarian'), ANIMAL: t('animal'), NON_FOOD: t('isNonFood') })[d] || d;
+const RETAILERS = ['EDEKA', 'REWE', 'KAUFLAND', 'PENNY', 'LIDL', 'NETTO', 'ALDI_NORD', 'ALDI_SUED'];
+
+// ------------------------------------------------------------------ DOM-Helfer (nur textContent!)
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked' || k === 'disabled' || k === 'selected') el[k] = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const safeSrc = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '';
+const euro = c => c == null ? '' : (c / 100).toFixed(2).replace('.', ',');
+function toCents(s) {
+  const n = parseFloat(String(s).trim().replace(',', '.'));
+  if (!isFinite(n) || n <= 0) return null;
+  return Math.round(n * 100);
+}
+const fmtDate = s => { try { return new Date(s).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB'); } catch { return s; } };
+function toast(msg, error) {
+  const el = h('div', { class: 'toast' + (error ? ' error' : '') }, msg);
+  document.body.append(el); setTimeout(() => el.remove(), error ? 5000 : 2200);
+}
+
+// ------------------------------------------------------------------ API
+let token = sessionStorage.getItem('adm.token');
+let me = null;
+async function call(method, path, body, opts = {}) {
+  const r = await fetch(path, {
+    method, headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401 && !opts.noLogout) { logout(); throw new Error(t('e_unauthorized')); }
+  if (!r.ok) {
+    let e = null; try { e = await r.json(); } catch { /* leer */ }
+    throw new Error((e && e.code && TX[lang]['e_' + e.code]) || (e && e.error) || ('HTTP ' + r.status));
+  }
+  return r.status === 204 ? null : r.json();
+}
+const api = (method, path, body) => call(method, '/api/admin' + path, body);
+const withLang = p => p + (p.includes('?') ? '&' : '?') + 'lang=' + lang;
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+// ------------------------------------------------------------------ Zustand
+const S = { view: 'products', q: '', filter: 'ALL', page: 0, allReports: false, drawer: null };
+const app = document.getElementById('app');
+
+function logout() { token = null; me = null; sessionStorage.removeItem('adm.token'); renderLogin(); }
+
+// ------------------------------------------------------------------ Login
+function renderLogin(err) {
+  const email = h('input', { type: 'email', autocomplete: 'username' });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password' });
+  const msg = h('p', { class: 'error' }, err || '');
+  const go = guard(async () => {
+    msg.textContent = '';
+    try {
+      const r = await call('POST', '/api/auth/login', { email: email.value, password: pw.value }, { noLogout: true });
+      token = r.token; sessionStorage.setItem('adm.token', token);
+      await start();
+    } catch (e) { token = null; msg.textContent = e.message; }
+  });
+  app.replaceChildren(h('div', { class: 'card login' },
+    h('h1', {}, 'Prospekt-Kompass · ' + t('title')),
+    h('p', { class: 'muted' }, ''),
+    h('label', {}, t('email')), email, h('p'), h('label', {}, t('password')), pw, h('p'), msg,
+    h('button', { class: 'btn primary', onclick: go }, t('signIn')),
+    langSwitch()));
+  pw.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+}
+
+function langSwitch() {
+  return h('select', { class: 'lang', onchange: e => { lang = e.target.value; sessionStorage.setItem('adm.lang', lang); me ? renderShell() : renderLogin(); } },
+    h('option', { value: 'en', selected: lang === 'en' }, 'English'), h('option', { value: 'de', selected: lang === 'de' }, 'Deutsch'));
+}
+
+async function start() {
+  try { me = await api('GET', '/me'); }
+  catch (e) { const m = e.message; token = null; sessionStorage.removeItem('adm.token'); return renderLogin(m.includes('Administrator') || m.includes('Administratorrechte') ? t('notAdmin') : m); }
+  renderShell();
+}
+
+// ------------------------------------------------------------------ Gerüst
+function renderShell() {
+  const tabBtn = (v, label) => h('button', { class: S.view === v ? 'active' : '', onclick: () => { S.view = v; renderShell(); } }, label);
+  const content = h('main', {});
+  app.replaceChildren(
+    h('header', { class: 'top' }, h('div', { class: 'logo' }, 'P'), h('h1', {}, 'Prospekt-Kompass · ' + t('title')), h('span', { class: 'muted' }, me.email),
+      langSwitch(), h('button', { class: 'btn', onclick: logout }, t('signOut'))),
+    h('nav', { class: 'tabs' }, tabBtn('products', t('products')), tabBtn('reports', t('reports')), tabBtn('audit', t('audit'))),
+    content);
+  if (S.view === 'products') renderProducts(content);
+  else if (S.view === 'reports') renderReports(content);
+  else renderAudit(content);
+}
+
+// ------------------------------------------------------------------ Produktliste
+function dietBadge(d) { return h('span', { class: 'badge ' + d.toLowerCase() }, dietName(d)); }
+function verBadge(v) { return h('span', { class: 'badge ' + v.toLowerCase() }, t(v.toLowerCase())); }
+
+function renderProducts(root) {
+  const search = h('input', { type: 'search', placeholder: t('search'), value: S.q });
+  let timer; search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { S.q = search.value; S.page = 0; load(); }, 300); });
+  const filter = h('select', { onchange: e => { S.filter = e.target.value; S.page = 0; load(); } },
+    [['ALL', 'fAll'], ['UNVERIFIED', 'fUnverified'], ['DISPUTED', 'fDisputed'], ['ARCHIVED', 'fArchived'], ['REPORTED', 'fReported']].map(([v, k]) => h('option', { value: v, selected: S.filter === v }, t(k))));
+  const tableBox = h('div');
+  root.append(h('div', { class: 'toolbar' }, search, filter, h('span', { class: 'shrink' }), h('button', { class: 'btn primary', onclick: () => openNew() }, '+ ' + t('newProduct'))), tableBox);
+  const load = guard(async () => {
+    const r = await api('GET', `/products?q=${encodeURIComponent(S.q)}&filter=${S.filter}&page=${S.page}`);
+    const rows = r.items.map(p => h('tr', { class: 'click', onclick: () => openProduct(p.id) },
+      h('td', {}, safeSrc(p.imageUrl) ? h('img', { class: 'thumb', src: safeSrc(p.imageUrl), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : h('span', { class: 'thumb empty' })),
+      h('td', {}, h('strong', {}, p.name), h('div', { class: 'muted' }, p.brand || '')),
+      h('td', {}, p.ean || ''), h('td', {}, dietBadge(p.diet), verBadge(p.dietVerification), p.archived ? h('span', { class: 'badge archived' }, t('fArchived')) : null),
+      h('td', {}, p.openReports ? h('span', { class: 'badge reports' }, String(p.openReports)) : '')));
+    const pages = Math.max(1, Math.ceil(r.total / r.pageSize));
+    tableBox.replaceChildren(
+      rows.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th'), h('th', {}, t('name')), h('th', {}, t('ean')), h('th', {}, t('status')), h('th', {}, t('reportsCol')))), h('tbody', {}, rows)) : h('p', { class: 'muted' }, t('empty')),
+      h('div', { class: 'toolbar' }, h('button', { class: 'btn small', disabled: S.page === 0, onclick: () => { S.page--; load(); } }, t('prev')),
+        h('span', { class: 'muted' }, `${t('page')} ${S.page + 1}/${pages} · ${r.total} ${t('total')}`),
+        h('button', { class: 'btn small', disabled: S.page + 1 >= pages, onclick: () => { S.page++; load(); } }, t('next'))));
+  });
+  load();
+  S.reload = load;
+}
+
+// ------------------------------------------------------------------ Drawer: Produkt bearbeiten
+function closeDrawer() { document.querySelector('.drawer')?.remove(); S.drawer = null; S.reload?.(); }
+function showDrawer(children) {
+  document.querySelector('.drawer')?.remove();
+  document.body.append(h('div', { class: 'drawer' }, h('div', { class: 'bar' }, children.title, children.actions, h('button', { class: 'btn', onclick: closeDrawer }, t('close'))), children.body));
+}
+
+const openProduct = guard(async id => { S.drawer = id; renderDrawer(await api('GET', withLang('/products/' + id))); });
+
+function renderDrawer(d) {
+  S.drawer = d.id;
+  const reload = guard(async () => renderDrawer(await api('GET', withLang('/products/' + d.id))));
+  const update = (method, path, body, okMsg) => guard(async () => { renderDrawer(await api(method, withLang(path), body)); toast(okMsg || t('saved')); });
+
+  // Stammdaten
+  const f = { name: h('input', { type: 'text', value: d.name }), brand: h('input', { type: 'text', value: d.brand || '' }), ean: h('input', { type: 'text', value: d.ean || '' }), category: h('input', { type: 'text', value: d.category || '' }) };
+  const basics = h('div', { class: 'card' }, h('h3', {}, t('basics')),
+    h('div', { class: 'row' }, h('div', {}, h('label', {}, t('name')), f.name), h('div', {}, h('label', {}, t('brand')), f.brand)),
+    h('p'), h('div', { class: 'row' }, h('div', {}, h('label', {}, t('ean')), f.ean), h('div', {}, h('label', {}, t('category')), f.category)),
+    h('p'), h('button', { class: 'btn primary', onclick: update('PUT', '/products/' + d.id, { name: f.name.value, brand: f.brand.value, ean: f.ean.value, category: f.category.value }) }, t('save')));
+
+  // Einstufung
+  const dietSel = h('select', {}, DIETS.map(x => h('option', { value: x, selected: d.diet === x }, dietName(x))));
+  const reason = h('input', { type: 'text', placeholder: d.dietReason || t('reasonHint') });
+  const verifyBtns = field => h('span', { class: 'chips' },
+    h('button', { class: 'btn small', onclick: update('POST', `/products/${d.id}/verification`, { field, status: 'VERIFIED' }) }, t('makeVerified')),
+    h('button', { class: 'btn small', onclick: update('POST', `/products/${d.id}/verification`, { field, status: 'DISPUTED' }) }, t('disputed')),
+    h('button', { class: 'btn small', onclick: update('POST', `/products/${d.id}/verification`, { field, status: 'UNVERIFIED' }) }, t('makeUnverified')));
+  const cls = h('div', { class: 'card' }, h('h3', {}, t('classification')),
+    h('p', {}, dietBadge(d.diet), verBadge(d.dietVerification), h('span', { class: 'muted' }, d.dietReason), d.dietVerifiedBy ? h('div', { class: 'muted' }, t('verifiedBy') + ': ' + d.dietVerifiedBy) : null),
+    h('div', { class: 'row' }, h('div', {}, h('label', {}, t('diet')), dietSel), h('div', {}, h('label', {}, t('reason')), reason)),
+    h('p'), h('button', { class: 'btn primary', onclick: update('PUT', '/products/' + d.id, { diet: dietSel.value, dietReason: reason.value }) }, t('saveClass')),
+    h('p'), h('div', { class: 'muted' }, t('verification') + ': '), verifyBtns('diet'));
+
+  // Zutaten
+  const ing = h('textarea', {}, d.ingredients || '');
+  ing.value = d.ingredients || '';
+  const ingCard = h('div', { class: 'card' }, h('h3', {}, t('ingredients')),
+    h('p', {}, verBadge(d.ingredientsVerification), d.ingredientsSource ? h('span', { class: 'muted' }, d.ingredientsSource) : null),
+    ing, h('p'), h('button', { class: 'btn primary', onclick: update('PUT', '/products/' + d.id, { ingredients: ing.value }) }, t('ingredientsSave')),
+    h('p'), verifyBtns('ingredients'));
+
+  // Bilder
+  const imgUrl = h('input', { type: 'text', placeholder: 'https://…' }); const imgPrimary = h('input', { type: 'checkbox' });
+  const imgs = h('div', { class: 'card' }, h('h3', {}, t('images')),
+    h('div', { class: 'imggrid' }, d.images.map(i => h('div', { class: 'imgcard' },
+      safeSrc(i.url) ? h('img', { src: safeSrc(i.url), alt: '', referrerpolicy: 'no-referrer' }) : h('div', { class: 'muted' }, '—'),
+      h('div', {}, i.primary ? h('span', { class: 'badge verified' }, '★ ' + t('primary')) : null, verBadge(i.verification), h('div', { class: 'muted' }, i.source)),
+      h('div', { class: 'acts' },
+        i.primary ? null : h('button', { class: 'btn small', onclick: update('POST', `/images/${i.id}/primary`, undefined) }, t('makePrimary')),
+        h('button', { class: 'btn small', onclick: update('POST', `/images/${i.id}/verification`, { status: 'VERIFIED' }) }, t('verify')),
+        h('button', { class: 'btn small', onclick: update('POST', `/images/${i.id}/verification`, { status: 'REJECTED' }) }, t('reject')),
+        h('button', { class: 'btn small danger', onclick: update('DELETE', `/images/${i.id}`, undefined) }, t('remove'))))),),
+    h('p'), h('label', {}, t('addImage')),
+    h('div', { class: 'row' }, imgUrl, h('label', { class: 'shrink' }, imgPrimary, ' ' + t('primary')),
+      h('button', { class: 'btn shrink', onclick: guard(async () => { await api('POST', `/products/${d.id}/images`, { url: imgUrl.value, primary: imgPrimary.checked, verification: 'VERIFIED' }); reload(); toast(t('saved')); }) }, t('addImage').split(' ')[0] + ' +')));
+
+  // Namen
+  const nameIn = h('input', { type: 'text' });
+  const namesCard = h('div', { class: 'card' }, h('h3', {}, t('names')),
+    h('div', { class: 'chips' }, d.names.map(n => h('span', { class: 'chip', title: n.source }, n.rawName,
+      h('button', { title: t('remove'), onclick: update('DELETE', `/products/${d.id}/names/${encodeURIComponent(n.normName)}`, undefined) }, '×')))),
+    h('p'), h('div', { class: 'row' }, nameIn, h('button', { class: 'btn shrink', onclick: guard(async () => { await api('POST', `/products/${d.id}/names`, { name: nameIn.value }); reload(); }) }, t('addName'))));
+
+  // Preise
+  const priceRows = d.prices.map(p => {
+    const pr = h('input', { type: 'text', value: euro(p.priceCents) }), po = h('input', { type: 'text', value: euro(p.originalPriceCents) }), pu = h('input', { type: 'text', value: p.unit || '' });
+    const pf = h('input', { type: 'text', value: p.validFrom }), pt = h('input', { type: 'text', value: p.validTo });
+    return h('tr', {}, h('td', {}, p.retailer, p.locked ? h('div', { class: 'badge verified' }, t('locked')) : null), h('td', {}, pr), h('td', {}, po), h('td', {}, pu), h('td', {}, pf), h('td', {}, pt),
+      h('td', {}, h('button', { class: 'btn small', onclick: guard(async () => {
+        const c = toCents(pr.value); if (c == null) return toast(t('e_invalid_price'), true);
+        const o = po.value.trim() ? toCents(po.value) : 0;
+        renderDrawer(await api('PUT', withLang('/prices/' + p.id), { priceCents: c, originalPriceCents: o, unit: pu.value, validFrom: pf.value, validTo: pt.value })); toast(t('saved')); }) }, t('save')),
+        h('button', { class: 'btn small danger', onclick: update('DELETE', '/prices/' + p.id, undefined) }, '×')));
+  });
+  const nr = h('select', {}, RETAILERS.map(r => h('option', { value: r }, r))), np = h('input', { type: 'text', placeholder: '1,49' }), nu = h('input', { type: 'text', placeholder: '1 l' });
+  const today = new Date().toISOString().slice(0, 10); const nf = h('input', { type: 'text', value: today }), nt = h('input', { type: 'text', value: today });
+  const pricesCard = h('div', { class: 'card' }, h('h3', {}, t('prices')), h('p', { class: 'muted' }, t('priceHint')),
+    priceRows.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('retailer')), h('th', {}, t('price')), h('th', {}, t('original')), h('th', {}, t('unit')), h('th', {}, t('from')), h('th', {}, t('to')), h('th'))), h('tbody', {}, priceRows)) : null,
+    h('p'), h('div', { class: 'row' }, nr, np, nu, nf, nt, h('button', { class: 'btn shrink', onclick: guard(async () => {
+      const c = toCents(np.value); if (c == null) return toast(t('e_invalid_price'), true);
+      await api('POST', `/products/${d.id}/prices`, { retailer: nr.value, priceCents: c, unit: nu.value, validFrom: nf.value, validTo: nt.value }); reload(); }) }, t('addPrice'))));
+
+  // KI-Belege + Verlauf
+  const evid = (d.evidence.length || d.runs.length || d.verificationSummary) ? h('div', { class: 'card' }, h('h3', {}, t('evidence')),
+    d.verificationSummary ? h('p', { class: 'muted' }, d.verificationSummary) : null,
+    d.evidence.map(e => h('div', { class: 'report' }, h('a', { href: safeSrc(e.url) || '#', target: '_blank', rel: 'noopener noreferrer' }, e.url), h('div', {}, '„' + e.quote + '“ ', h('span', { class: 'badge ' + (e.quoteFound ? 'verified' : 'rejected') }, e.quoteFound ? t('quoteFound') : t('quoteMissing'))))),
+    d.runs.length ? h('p', { class: 'muted' }, t('runs') + ': ' + d.runs.map(r => `${fmtDate(r.at)} ${r.model} ${r.status}`).join(' · ')) : null) : null;
+
+  // Offene Meldungen zu diesem Produkt
+  const note = h('input', { type: 'text', placeholder: t('note') });
+  const resolveBtn = status => h('button', { class: 'btn ' + (status === 'RESOLVED' ? 'primary' : ''), onclick: guard(async () => {
+    await api('POST', `/products/${d.id}/reports/resolve`, { status, note: note.value }); toast(t('saved')); reload(); }) }, status === 'RESOLVED' ? t('resolve') : t('dismiss'));
+  const reportsCard = d.reports.length ? h('div', { class: 'card' }, h('h3', {}, t('openReports') + ' (' + d.reports.length + ')'),
+    d.reports.map(r => reportLine(r, d)), h('p'), h('div', { class: 'row' }, note, resolveBtn('RESOLVED'), resolveBtn('DISMISSED'))) : null;
+
+  const actions = h('span', { class: 'chips' },
+    d.archived ? h('button', { class: 'btn', onclick: update('POST', `/products/${d.id}/unarchive`, undefined) }, t('unarchive')) : h('button', { class: 'btn', onclick: update('POST', `/products/${d.id}/archive`, undefined) }, t('archive')),
+    h('button', { class: 'btn', onclick: guard(async () => { toast(t('aiRunning')); renderDrawer(await api('POST', withLang(`/products/${d.id}/ai-verify`))); toast(t('saved')); }) }, t('aiCheck')),
+    h('button', { class: 'btn danger', onclick: guard(async () => { if (!confirm(t('delConfirm'))) return; await api('DELETE', '/products/' + d.id); toast(t('saved')); closeDrawer(); }) }, t('del')));
+  showDrawer({ title: h('h2', {}, d.name, d.archived ? h('span', { class: 'badge archived' }, t('fArchived')) : null), actions,
+    body: h('div', {}, reportsCard, basics, cls, ingCard, imgs, namesCard, pricesCard, evid) });
+}
+
+// Eine Meldung mit Übernahme-Knöpfen
+function reportLine(r, d) {
+  const parts = [h('strong', {}, t('r_' + r.type)), ' · ' + r.reporter + ' · ' + fmtDate(r.createdAt)];
+  const sug = [];
+  if (r.suggestedDiet) sug.push(t('suggests') + ' ' + dietName(r.suggestedDiet));
+  if (r.suggestedPriceCents != null) sug.push(t('suggests') + ' ' + euro(r.suggestedPriceCents) + ' €');
+  const btns = [];
+  if (d && r.suggestedDiet) btns.push(h('button', { class: 'btn small', onclick: guard(async () => { renderDrawer(await api('PUT', withLang('/products/' + d.id), { diet: r.suggestedDiet })); toast(t('saved')); }) }, t('applyDiet') + ': ' + dietName(r.suggestedDiet)));
+  if (d && r.suggestedPriceCents != null && d.prices.length) btns.push(h('button', { class: 'btn small', onclick: guard(async () => { renderDrawer(await api('PUT', withLang('/prices/' + d.prices[0].id), { priceCents: r.suggestedPriceCents })); toast(t('saved')); }) }, t('applyPrice') + ': ' + euro(r.suggestedPriceCents) + ' €'));
+  return h('div', { class: 'report' }, h('div', {}, parts), sug.length ? h('div', {}, sug.join(' · ')) : null, r.text ? h('div', { class: 'muted' }, '„' + r.text + '“') : null, btns.length ? h('div', { class: 'chips' }, btns) : null);
+}
+
+// ------------------------------------------------------------------ Neues Produkt
+function openNew() {
+  const n = { name: h('input', { type: 'text' }), brand: h('input', { type: 'text' }), ean: h('input', { type: 'text' }), cat: h('input', { type: 'text' }), img: h('input', { type: 'text', placeholder: 'https://…' }), ing: h('textarea') };
+  const diet = h('select', {}, DIETS.map(x => h('option', { value: x }, dietName(x))));
+  showDrawer({ title: h('h2', {}, t('newProduct')), actions: h('span'), body: h('div', { class: 'card' },
+    h('div', { class: 'row' }, h('div', {}, h('label', {}, t('name')), n.name), h('div', {}, h('label', {}, t('brand')), n.brand)), h('p'),
+    h('div', { class: 'row' }, h('div', {}, h('label', {}, t('ean')), n.ean), h('div', {}, h('label', {}, t('category')), n.cat), h('div', {}, h('label', {}, t('diet')), diet)), h('p'),
+    h('label', {}, t('ingredients')), n.ing, h('p'), h('label', {}, t('images')), n.img, h('p'),
+    h('button', { class: 'btn primary', onclick: guard(async () => {
+      const r = await api('POST', '/products', { name: n.name.value, brand: n.brand.value, ean: n.ean.value, category: n.cat.value, diet: diet.value, ingredients: n.ing.value, imageUrl: n.img.value });
+      toast(t('saved')); openProduct(r.id); }) }, t('create'))) });
+}
+
+// ------------------------------------------------------------------ Meldungen (Warteschlange)
+function renderReports(root) {
+  const box = h('div');
+  const all = h('input', { type: 'checkbox', checked: S.allReports, onchange: e => { S.allReports = e.target.checked; load(); } });
+  root.append(h('p', { class: 'muted' }, t('queueInfo', { n: me.reportThreshold })), h('div', { class: 'toolbar' }, h('label', {}, all, ' ' + t('allReports'))), box);
+  const load = guard(async () => {
+    const list = await api('GET', '/reports' + (S.allReports ? '?all=true' : ''));
+    box.replaceChildren(...(list.length ? list.map(p => reportedCard(p, load)) : [h('p', { class: 'muted' }, t('empty'))]));
+  });
+  load();
+}
+
+function reportedCard(p, reload) {
+  const note = h('input', { type: 'text', placeholder: t('note') });
+  const res = status => h('button', { class: 'btn small ' + (status === 'RESOLVED' ? 'primary' : ''), onclick: guard(async () => {
+    await api('POST', `/products/${p.productId}/reports/resolve`, { status, note: note.value }); toast(t('saved')); reload(); }) }, status === 'RESOLVED' ? t('resolve') : t('dismiss'));
+  return h('div', { class: 'card' },
+    h('div', { class: 'row' },
+      safeSrc(p.imageUrl) ? h('img', { class: 'thumb shrink', src: safeSrc(p.imageUrl), alt: '', referrerpolicy: 'no-referrer' }) : null,
+      h('div', {}, h('strong', {}, p.name), h('div', { class: 'muted' }, [p.brand, p.ean, p.currentPriceCents != null ? euro(p.currentPriceCents) + ' €' : t('noPrice')].filter(Boolean).join(' · ')), dietBadge(p.currentDiet)),
+      h('div', { class: 'shrink' }, h('span', { class: 'badge ' + (p.thresholdReached ? 'reports' : '') }, p.distinctUsers + ' ' + t('users')),
+        Object.entries(p.byType).map(([k, v]) => h('span', { class: 'badge' }, t('r_' + k) + ' ×' + v)))),
+    p.reports.map(r => reportLine(r, null)),
+    h('p'), h('div', { class: 'row' }, note, h('button', { class: 'btn small shrink', onclick: () => openProduct(p.productId) }, t('openProduct')), res('RESOLVED'), res('DISMISSED')));
+}
+
+// ------------------------------------------------------------------ Protokoll
+function renderAudit(root) {
+  const box = h('div'); root.append(box);
+  guard(async () => {
+    const list = await api('GET', '/audit');
+    box.replaceChildren(list.length ? h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('when')), h('th', {}, t('admin')), h('th', {}, t('action')), h('th', {}, t('product')), h('th', {}, t('details')))),
+      h('tbody', {}, list.map(a => h('tr', {}, h('td', {}, fmtDate(a.at)), h('td', {}, a.admin), h('td', {}, a.action), h('td', {}, a.productId != null ? String(a.productId) : ''), h('td', {}, a.details || ''))))) : h('p', { class: 'muted' }, t('empty')));
+  })();
+}
+
+// ------------------------------------------------------------------ Start
+if (token) start(); else renderLogin();

@@ -163,6 +163,11 @@ class AppModel(private val scope: CoroutineScope) {
     /** Produktdetails (Prüfstatus, Belege, Preis-Historie); null, wenn nicht ladbar. */
     suspend fun loadProduct(id: Long): ProductDetail? = try { api.product(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
 
+    /** Meldung senden. @return null bei Erfolg (zweiter Wert: bestehende Meldung aktualisiert), sonst der Fehler. */
+    suspend fun report(productId: Long, r: ReportRequest): Pair<Boolean, UiError?> = try {
+        api.report(productId, r) to null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false to uiError(e) }
+
     fun toggleFavorite(offer: Offer) {
         if (!loggedIn) { showLogin = true; return }
         val on = offer.id !in favorites

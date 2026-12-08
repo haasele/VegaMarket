@@ -491,6 +491,15 @@ private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
                     Text(if (o.id in model.favorites) str.saved else str.save)
                 }
             }
+            // Problem melden (nur angemeldet: so zählt jede Person einmal)
+            var showReport by remember { mutableStateOf(false) }
+            if (o.productId != null) {
+                TextButton(onClick = { if (model.loggedIn) showReport = true else model.showLogin = true }) {
+                    Icon(Lucide.Flag, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(str.reportAction)
+                }
+                if (!model.loggedIn) Text(str.reportLoginNeeded, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                if (showReport) ReportDialog(model, o.productId!!) { showReport = false }
+            }
         }
     }
 }

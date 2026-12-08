@@ -3,6 +3,7 @@ package de.prospektkompass.app
 import androidx.compose.runtime.staticCompositionLocalOf
 import de.prospektkompass.shared.Diet
 import de.prospektkompass.shared.Lang
+import de.prospektkompass.shared.ReportType
 import de.prospektkompass.shared.ViewMode
 
 fun stringsFor(lang: Lang): S = if (lang == Lang.DE) GermanStrings else EnglishStrings
@@ -85,6 +86,22 @@ interface S {
     val newHere: String
     val register: String
     val cancel: String
+    // Melden
+    val reportAction: String
+    val reportTitle: String
+    val reportIntro: String
+    fun reportType(t: ReportType): String
+    fun reportTypeHint(t: ReportType): String
+    val reportDietPrompt: String
+    val reportPricePrompt: String
+    val reportPriceHint: String
+    val reportTextOptional: String
+    val reportTextRequired: String
+    val reportSend: String
+    val reportThanks: String
+    val reportUpdated: String
+    val reportThanksNote: String
+    val reportLoginNeeded: String
     // Fehler
     fun errorText(e: UiError): String
     // Willkommens-Tour
@@ -134,6 +151,12 @@ private fun errorCommon(e: UiError, de: Boolean): String? = when (e.code) {
     "bad_credentials" -> if (de) "E-Mail oder Passwort falsch" else "Wrong email or password"
     "invalid_text" -> if (de) "Ungültiger Text" else "Invalid text"
     "product_not_found" -> if (de) "Produkt nicht gefunden" else "Product not found"
+    "diet_required" -> if (de) "Bitte wähle, was stimmt" else "Please choose what is correct"
+    "price_required" -> if (de) "Bitte gib den richtigen Preis oder eine Beschreibung an" else "Please enter the correct price or a description"
+    "price_invalid" -> if (de) "Ungültiger Preis" else "Invalid price"
+    "text_required" -> if (de) "Bitte beschreibe kurz, was nicht stimmt" else "Please describe briefly what is wrong"
+    "text_too_long" -> if (de) "Der Text ist zu lang (max. 500 Zeichen)" else "The text is too long (max. 500 characters)"
+    "rate_limited" -> if (de) "Zu viele Meldungen heute – bitte morgen wieder" else "Too many reports today – please try again tomorrow"
     "internal" -> if (de) "Interner Fehler – bitte später erneut versuchen" else "Internal error – please try again later"
     else -> null
 }
@@ -210,6 +233,29 @@ object EnglishStrings : S {
     override val newHere = "New here? Create an account"
     override val register = "Register"
     override val cancel = "Cancel"
+    override val reportAction = "Report an issue"
+    override val reportTitle = "What is wrong?"
+    override val reportIntro = "If several people report a product, it is reviewed by our team."
+    override fun reportType(t: ReportType) = when (t) {
+        ReportType.WRONG_NAME -> "Name or description is wrong"; ReportType.WRONG_CATEGORY -> "Wrong classification (vegan / not vegan)"
+        ReportType.WRONG_PRICE -> "Price is wrong"; ReportType.WRONG_IMAGE -> "Image is wrong"
+        ReportType.WRONG_INGREDIENTS -> "Ingredient list is wrong"; ReportType.OTHER -> "Something else"
+    }
+    override fun reportTypeHint(t: ReportType) = when (t) {
+        ReportType.WRONG_NAME -> "What should it say?"; ReportType.WRONG_CATEGORY -> "Tell us what you know (e.g. package says “contains milk”)"
+        ReportType.WRONG_PRICE -> "Where did you see the price? (optional)"; ReportType.WRONG_IMAGE -> "What does the image show instead? (optional)"
+        ReportType.WRONG_INGREDIENTS -> "What does the package say?"; ReportType.OTHER -> "Describe the problem"
+    }
+    override val reportDietPrompt = "It should be:"
+    override val reportPricePrompt = "Correct price in €"
+    override val reportPriceHint = "or describe it below"
+    override val reportTextOptional = "Details (optional)"
+    override val reportTextRequired = "Details"
+    override val reportSend = "Send report"
+    override val reportThanks = "Thank you!"
+    override val reportUpdated = "Your earlier report was updated."
+    override val reportThanksNote = "Your report helps everyone get better data."
+    override val reportLoginNeeded = "Sign in to report a problem – this way every person counts once."
     override fun errorText(e: UiError) = errorCommon(e, false) ?: when (e.kind) {
         UiError.Kind.LOAD_OFFERS -> "Could not load deals: ${e.detail}"
         else -> e.detail ?: "Something went wrong"
@@ -323,6 +369,29 @@ object GermanStrings : S {
     override val newHere = "Neu hier? Konto anlegen"
     override val register = "Registrieren"
     override val cancel = "Abbrechen"
+    override val reportAction = "Problem melden"
+    override val reportTitle = "Was stimmt nicht?"
+    override val reportIntro = "Wenn mehrere Personen ein Produkt melden, prüft unser Team es."
+    override fun reportType(t: ReportType) = when (t) {
+        ReportType.WRONG_NAME -> "Name oder Beschreibung falsch"; ReportType.WRONG_CATEGORY -> "Falsche Einstufung (vegan / nicht vegan)"
+        ReportType.WRONG_PRICE -> "Preis falsch"; ReportType.WRONG_IMAGE -> "Bild falsch"
+        ReportType.WRONG_INGREDIENTS -> "Zutatenliste falsch"; ReportType.OTHER -> "Etwas anderes"
+    }
+    override fun reportTypeHint(t: ReportType) = when (t) {
+        ReportType.WRONG_NAME -> "Wie müsste es heißen?"; ReportType.WRONG_CATEGORY -> "Was weißt du? (z. B. Packung sagt „enthält Milch“)"
+        ReportType.WRONG_PRICE -> "Wo hast du den Preis gesehen? (optional)"; ReportType.WRONG_IMAGE -> "Was zeigt das Bild stattdessen? (optional)"
+        ReportType.WRONG_INGREDIENTS -> "Was steht auf der Packung?"; ReportType.OTHER -> "Beschreibe das Problem"
+    }
+    override val reportDietPrompt = "Richtig wäre:"
+    override val reportPricePrompt = "Richtiger Preis in €"
+    override val reportPriceHint = "oder unten beschreiben"
+    override val reportTextOptional = "Details (optional)"
+    override val reportTextRequired = "Details"
+    override val reportSend = "Meldung senden"
+    override val reportThanks = "Danke!"
+    override val reportUpdated = "Deine frühere Meldung wurde aktualisiert."
+    override val reportThanksNote = "Deine Meldung hilft, die Daten für alle zu verbessern."
+    override val reportLoginNeeded = "Melde dich an, um ein Problem zu melden – so zählt jede Person nur einmal."
     override fun errorText(e: UiError) = errorCommon(e, true) ?: when (e.kind) {
         UiError.Kind.LOAD_OFFERS -> "Angebote konnten nicht geladen werden: ${e.detail}"
         else -> e.detail ?: "Etwas ist schiefgelaufen"

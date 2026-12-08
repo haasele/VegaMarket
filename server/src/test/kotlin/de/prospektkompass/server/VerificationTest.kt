@@ -90,7 +90,7 @@ class VerificationTest {
     private fun setup(verdict: AiVerdict): Triple<ProductStore, VerificationService, Long> {
         Db("jdbc:sqlite:" + java.io.File.createTempFile("vsvc", ".db").also { it.deleteOnExit() }.absolutePath)
         val store = ProductStore()
-        val o = store.ingest(Offer("o", Retailer.EDEKA, "Haferdrink Barista", brand = "Oatly", priceCents = 149, validFrom = "2026-12-01",
+        val o = store.must(Offer("o", Retailer.EDEKA, "Haferdrink Barista", brand = "Oatly", priceCents = 149, validFrom = "2026-12-01",
             validTo = "2026-12-06", imageUrl = "https://img/a.jpg", diet = Diet.VEGAN, confidence = 0.8, reason = "Titel", ean = "7394376616228"))
         return Triple(store, VerificationService(store, FakeVerifier(verdict), EvidenceChecker(fetcher), {}, intervalMs = 1), o.productId!!)
     }
@@ -126,7 +126,7 @@ class VerificationTest {
     @Test fun failedVerifierIsLoggedAndRetriedLater() = runBlocking {
         Db("jdbc:sqlite:" + java.io.File.createTempFile("vfail", ".db").also { it.deleteOnExit() }.absolutePath)
         val store = ProductStore()
-        store.ingest(Offer("o", Retailer.EDEKA, "X", priceCents = 1, validFrom = "2026-12-01", validTo = "2026-12-06", diet = Diet.VEGAN, confidence = 0.8, reason = ""))
+        store.must(Offer("o", Retailer.EDEKA, "X", priceCents = 1, validFrom = "2026-12-01", validTo = "2026-12-06", diet = Diet.VEGAN, confidence = 0.8, reason = ""))
         val boom = object : ProductVerifier { override val model = "m"; override suspend fun verify(p: ProductToVerify): Pair<AiVerdict, String> = error("API down") }
         assertFalse(VerificationService(store, boom, EvidenceChecker(fetcher), {}).verifyOne(store.pendingVerification(1).single()))
         assertEquals(1, store.pendingVerification(5).size) // bleibt offen, wird später erneut versucht

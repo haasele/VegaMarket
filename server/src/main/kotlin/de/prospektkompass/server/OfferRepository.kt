@@ -31,9 +31,14 @@ class OfferRepository(
     private val log = LoggerFactory.getLogger(OfferRepository::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Ausgelieferte Angebote: [classified] angereichert um den Stand der Produktdatenbank (ohne archivierte/gelöschte). */
     @Volatile
     var offers: List<Offer> = emptyList()
         private set
+
+    /** Klassifiziert, aber ohne Datenbankstand: Basis, aus der [publish] bei jeder Änderung neu ableitet (z. B. nach Admin-Edit). */
+    @Volatile
+    private var classified: List<Pair<Offer, Corroboration.Outcome?>> = emptyList()
 
     /** Gefundene Fotos je Angebotsschlüssel; null = nichts Passendes gefunden (nicht erneut suchen). */
     private val imageCache = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<String>>()
@@ -58,28 +63,33 @@ class OfferRepository(
 
     suspend fun refresh() {
         val today = LocalDate.now().toString()
-        val fresh = mutableListOf<Offer>()
+        val fresh = mutableListOf<Pair<Offer, Corroboration.Outcome?>>()
         for (p in providers) {
             try {
                 val raw = p.fetch()
-                fresh += raw.filter { it.validTo >= today }.map(::classify).map { (o, corr) -> store?.ingest(o, corr) ?: o }
+                fresh += raw.filter { it.validTo >= today }.map(::classify)
                 log.info("Provider {}: {} Angebote", p.name, raw.size)
             } catch (e: Exception) {
                 // Ein kaputter Provider soll die anderen nicht mitreißen; alte Daten dieses Providers bleiben.
                 log.warn("Provider {} fehlgeschlagen: {}", p.name, e.message)
-                fresh += offers.filter { it.retailer in p.retailers }
+                fresh += classified.filter { it.first.retailer in p.retailers }
             }
         }
-        offers = fresh.distinctBy { it.id }
+        classified = fresh.distinctBy { it.first.id }
+        publish()
         generatedAt = Instant.now().toString()
         startImageLookup()
     }
 
-    /** Wendet den aktuellen Datenbankstand (z. B. neue Prüfergebnisse) auf die ausgelieferten Angebote an. */
-    fun reapplyStore() {
-        val st = store ?: return
-        offers = offers.map { st.ingest(it) }
+    /** Leitet die ausgelieferten Angebote aus dem aktuellen Datenbankstand ab: neue Prüfergebnisse, Admin-Änderungen, Archivierung. */
+    @Synchronized
+    private fun publish() {
+        val st = store
+        offers = if (st == null) classified.map { it.first } else classified.mapNotNull { (o, corr) -> st.ingest(o, corr) }
     }
+
+    /** Nach Änderungen in der Produktdatenbank aufrufen (Prüfdienst, Admin-Panel). */
+    fun reapplyStore() = publish()
 
     /** Sucht im Hintergrund Fotos für Angebote ohne Bild; die Angebote werden Stück für Stück aktualisiert. */
     private fun startImageLookup() {
@@ -93,7 +103,10 @@ class OfferRepository(
                 try {
                     val url = resolver.resolve(o.title, o.brand)
                     imageCache[key] = java.util.Optional.ofNullable(url) // "nichts gefunden" ist ein gültiges Ergebnis
-                    if (url != null) offers = offers.map { if (imageKey(it.title, it.brand) == key) it.copy(imageUrl = url).let { c -> store?.ingest(c) ?: c } else it }
+                    if (url != null) {
+                        classified = classified.map { (c, corr) -> if (imageKey(c.title, c.brand) == key) c.copy(imageUrl = url) to corr else c to corr }
+                        publish()
+                    }
                     failures = 0
                     delay(imageDelayMs)
                 } catch (e: ImageLookupException) {

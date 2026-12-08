@@ -42,6 +42,10 @@ class Api(private val baseUrl: String, private val token: () -> String?) {
 
     suspend fun product(id: Long): ProductDetail = http.get("$baseUrl/api/products/$id").check().body()
 
+    /** @return true, wenn eine frühere Meldung aktualisiert wurde (201 = neu, 200 = aktualisiert). */
+    suspend fun report(productId: Long, r: ReportRequest): Boolean =
+        http.post("$baseUrl/api/products/$productId/reports") { auth(); setBody(r) }.check().status.value == 200
+
     suspend fun login(email: String, password: String): AuthResponse =
         http.post("$baseUrl/api/auth/login") { contentType(ContentType.Application.Json); setBody(AuthRequest(email, password)) }.check().body()
 

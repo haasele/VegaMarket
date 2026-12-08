@@ -57,6 +57,8 @@ object Reasons {
         "ai_disputed" to ("The check contradicts the previous classification (no source) – please check the package" to "Prüfung widerspricht der bisherigen Einstufung (kein Quellenbeleg) – bitte Packung prüfen"),
         // Wer hat bestätigt
         "by_seal" to ("Vegan seal + ingredient analysis" to "Vegan-Siegel + Zutatenanalyse"),
+        "by_admin" to ("Administrator review" to "Prüfung durch Administrator"),
+        "admin_set" to ("Set by an administrator" to "Von einem Administrator festgelegt"),
         "by_ai" to ("AI check ({a}) with a cited source" to "KI-Prüfung ({a}) mit Quellenbeleg"),
     )
 }
