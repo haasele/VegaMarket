@@ -102,7 +102,7 @@ private fun MainApp(model: AppModel) {
                 containerColor = MaterialTheme.colorScheme.surface,
                 topBar = {
                     LargeFlexibleTopAppBar(
-                        title = { Text("Prospekt-Kompass", fontWeight = FontWeight.ExtraBold) },
+                        title = { Text("VeganMarket", fontWeight = FontWeight.ExtraBold) },
                         subtitle = { Text(str.tagline) },
                         navigationIcon = { if (!wide) Logo(Modifier.padding(start = 12.dp)) },
                         actions = { AccountAction(model) },

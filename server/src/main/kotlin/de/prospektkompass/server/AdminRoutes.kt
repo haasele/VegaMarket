@@ -65,6 +65,14 @@ fun Route.adminRoutes(
             call.done(id, "update", listOfNotNull(e.name?.let { "name" }, e.brand?.let { "brand" }, e.ean?.let { "ean" }, e.category?.let { "category" },
                 e.diet?.let { "diet=$it" }, e.ingredients?.let { "ingredients" }).joinToString(", "))
         }
+        get("/products/{id}/duplicates") { call.respond(admin.duplicateCandidates(call.pid())) }
+        post("/products/{id}/merge") {
+            // {id} = Duplikat, wird in targetId zusammengeführt; Antwort: das Ziel-Produkt
+            val src = call.pid(); val m = call.receive<MergeRequest>()
+            val srcName = admin.detail(src)?.name
+            admin.merge(src, m.targetId)
+            call.done(m.targetId, "merge", "merged #$src ($srcName) into #${m.targetId}")
+        }
         post("/products/{id}/archive") { val id = call.pid(); admin.setArchived(id, true); call.done(id, "archive") }
         post("/products/{id}/unarchive") { val id = call.pid(); admin.setArchived(id, false); call.done(id, "unarchive") }
         delete("/products/{id}") {

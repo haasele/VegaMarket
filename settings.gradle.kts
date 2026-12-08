@@ -1,4 +1,4 @@
-rootProject.name = "prospekt-kompass"
+rootProject.name = "veganmarket"
 
 pluginManagement {
     repositories {

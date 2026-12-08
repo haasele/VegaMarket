@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Prospekt-Kompass Admin. Keine Frameworks, keine Inline-Skripte (strenge CSP).
+ * VeganMarket Admin. Keine Frameworks, keine Inline-Skripte (strenge CSP).
  * Alle Inhalte werden per DOM-API (textContent) aufgebaut, nie als HTML – Nutzer-Freitext aus Meldungen kann so kein Script einschleusen.
  */
 
@@ -26,6 +26,7 @@ const TX = {
     isNonFood: 'Non-food', unknown: 'Unclear', vegan: 'Vegan', vegetarian: 'Vegetarian', animal: 'Animal-based',
     r_WRONG_NAME: 'Wrong name/description', r_WRONG_CATEGORY: 'Wrong classification', r_WRONG_PRICE: 'Wrong price', r_WRONG_IMAGE: 'Wrong image',
     r_WRONG_INGREDIENTS: 'Wrong ingredients', r_OTHER: 'Other', suggests: 'suggests', noPrice: 'no price',
+    mergeTitle: 'Merge duplicates', mergeInfo: 'This product is the duplicate: all its data (names, images, prices, reports, EANs) moves into the product you pick, and this entry disappears. Offers with its name or EAN then show up under the picked product.', mergeCandidates: 'Possible duplicates', mergeSearch: 'Search the product to keep…', mergeInto: 'Merge into this', mergeConfirm: 'Merge “{a}” into “{b}”? This cannot be undone.', merged: 'Merged', otherEans: 'Other EANs', noCandidates: 'No similar products found.', e_merge_same: 'A product cannot be merged into itself',
     e_invalid_ean: 'Invalid EAN (check digit)', e_ean_taken: 'This EAN belongs to another product', e_invalid_name: 'Name is required (max. 255 characters)',
     e_invalid_image_url: 'Image URL must be https', e_invalid_price: 'Invalid price', e_invalid_date: 'Invalid date (YYYY-MM-DD)', e_price_conflict: 'A price for this retailer, date and amount already exists',
     e_forbidden: 'Administrator access required', e_unauthorized: 'Please sign in', e_ai_unavailable: 'AI verification is not configured on the server', e_not_found: 'Not found', e_bad_credentials: 'Wrong email or password',
@@ -50,6 +51,7 @@ const TX = {
     isNonFood: 'Non-Food', unknown: 'Unklar', vegan: 'Vegan', vegetarian: 'Vegetarisch', animal: 'Tierisch',
     r_WRONG_NAME: 'Name/Beschreibung falsch', r_WRONG_CATEGORY: 'Falsche Einstufung', r_WRONG_PRICE: 'Preis falsch', r_WRONG_IMAGE: 'Falsches Bild',
     r_WRONG_INGREDIENTS: 'Falsche Zutaten', r_OTHER: 'Sonstiges', suggests: 'schlägt vor', noPrice: 'kein Preis',
+    mergeTitle: 'Duplikate zusammenführen', mergeInfo: 'Dieses Produkt ist das Duplikat: alle Daten (Namen, Bilder, Preise, Meldungen, EANs) wandern in das gewählte Produkt, dieser Eintrag verschwindet. Angebote mit seinem Namen oder seiner EAN erscheinen dann beim gewählten Produkt.', mergeCandidates: 'Mögliche Duplikate', mergeSearch: 'Produkt suchen, das bleiben soll…', mergeInto: 'In dieses zusammenführen', mergeConfirm: '„{a}“ in „{b}“ zusammenführen? Das lässt sich nicht rückgängig machen.', merged: 'Zusammengeführt', otherEans: 'Weitere EANs', noCandidates: 'Keine ähnlichen Produkte gefunden.', e_merge_same: 'Ein Produkt kann nicht mit sich selbst zusammengeführt werden',
     e_invalid_ean: 'Ungültige EAN (Prüfziffer)', e_ean_taken: 'Diese EAN gehört zu einem anderen Produkt', e_invalid_name: 'Name erforderlich (max. 255 Zeichen)',
     e_invalid_image_url: 'Bild-URL muss https sein', e_invalid_price: 'Ungültiger Preis', e_invalid_date: 'Ungültiges Datum (JJJJ-MM-TT)', e_price_conflict: 'Für diesen Händler, dieses Datum und diesen Betrag gibt es schon einen Preis',
     e_forbidden: 'Administratorrechte erforderlich', e_unauthorized: 'Bitte anmelden', e_ai_unavailable: 'KI-Prüfung ist auf dem Server nicht konfiguriert', e_not_found: 'Nicht gefunden', e_bad_credentials: 'E-Mail oder Passwort falsch',
@@ -127,7 +129,7 @@ function renderLogin(err) {
     } catch (e) { token = null; msg.textContent = e.message; }
   });
   app.replaceChildren(h('div', { class: 'card login' },
-    h('h1', {}, 'Prospekt-Kompass · ' + t('title')),
+    h('h1', {}, 'VeganMarket · ' + t('title')),
     h('p', { class: 'muted' }, ''),
     h('label', {}, t('email')), email, h('p'), h('label', {}, t('password')), pw, h('p'), msg,
     h('button', { class: 'btn primary', onclick: go }, t('signIn')),
@@ -151,7 +153,7 @@ function renderShell() {
   const tabBtn = (v, label) => h('button', { class: S.view === v ? 'active' : '', onclick: () => { S.view = v; renderShell(); } }, label);
   const content = h('main', {});
   app.replaceChildren(
-    h('header', { class: 'top' }, h('div', { class: 'logo' }, 'P'), h('h1', {}, 'Prospekt-Kompass · ' + t('title')), h('span', { class: 'muted' }, me.email),
+    h('header', { class: 'top' }, h('div', { class: 'logo' }, 'V'), h('h1', {}, 'VeganMarket · ' + t('title')), h('span', { class: 'muted' }, me.email),
       langSwitch(), h('button', { class: 'btn', onclick: logout }, t('signOut'))),
     h('nav', { class: 'tabs' }, tabBtn('products', t('products')), tabBtn('reports', t('reports')), tabBtn('audit', t('audit'))),
     content);
@@ -208,6 +210,7 @@ function renderDrawer(d) {
   const basics = h('div', { class: 'card' }, h('h3', {}, t('basics')),
     h('div', { class: 'row' }, h('div', {}, h('label', {}, t('name')), f.name), h('div', {}, h('label', {}, t('brand')), f.brand)),
     h('p'), h('div', { class: 'row' }, h('div', {}, h('label', {}, t('ean')), f.ean), h('div', {}, h('label', {}, t('category')), f.category)),
+    d.otherEans && d.otherEans.length ? h('p', { class: 'muted' }, t('otherEans') + ': ' + d.otherEans.join(', ')) : null,
     h('p'), h('button', { class: 'btn primary', onclick: update('PUT', '/products/' + d.id, { name: f.name.value, brand: f.brand.value, ean: f.ean.value, category: f.category.value }) }, t('save')));
 
   // Einstufung
@@ -253,6 +256,24 @@ function renderDrawer(d) {
       h('button', { title: t('remove'), onclick: update('DELETE', `/products/${d.id}/names/${encodeURIComponent(n.normName)}`, undefined) }, '×')))),
     h('p'), h('div', { class: 'row' }, nameIn, h('button', { class: 'btn shrink', onclick: guard(async () => { await api('POST', `/products/${d.id}/names`, { name: nameIn.value }); reload(); }) }, t('addName'))));
 
+  // Duplikate zusammenführen (dieses Produkt = Duplikat, wird in das gewählte Ziel überführt)
+  const doMerge = target => guard(async () => {
+    if (!confirm(t('mergeConfirm', { a: d.name, b: target.name }))) return;
+    const merged = await api('POST', withLang(`/products/${d.id}/merge`), { targetId: target.id });
+    toast(t('merged')); renderDrawer(merged);
+  });
+  const candLine = c => h('div', { class: 'report row' }, h('div', {}, h('strong', {}, c.name), h('div', { class: 'muted' }, [c.brand, c.ean].filter(Boolean).join(' · ')), dietBadge(c.diet), verBadge(c.dietVerification)),
+    h('button', { class: 'btn small shrink', onclick: doMerge(c) }, t('mergeInto')));
+  const candBox = h('div', { class: 'muted' }, '…'); const searchBox = h('div');
+  guard(async () => { const c = await api('GET', `/products/${d.id}/duplicates`); candBox.replaceChildren(...(c.length ? c.map(candLine) : [t('noCandidates')])); })();
+  const mergeQ = h('input', { type: 'search', placeholder: t('mergeSearch') }); let mt;
+  mergeQ.addEventListener('input', () => { clearTimeout(mt); mt = setTimeout(guard(async () => {
+    const q = mergeQ.value.trim(); if (!q) return searchBox.replaceChildren();
+    const r = await api('GET', `/products?q=${encodeURIComponent(q)}&filter=ALL&page=0`);
+    searchBox.replaceChildren(...r.items.filter(x => x.id !== d.id).slice(0, 8).map(candLine)); }), 300); });
+  const mergeCard = h('div', { class: 'card' }, h('h3', {}, t('mergeTitle')), h('p', { class: 'muted' }, t('mergeInfo')),
+    h('strong', {}, t('mergeCandidates')), candBox, h('p'), mergeQ, searchBox);
+
   // Preise
   const priceRows = d.prices.map(p => {
     const pr = h('input', { type: 'text', value: euro(p.priceCents) }), po = h('input', { type: 'text', value: euro(p.originalPriceCents) }), pu = h('input', { type: 'text', value: p.unit || '' });
@@ -290,7 +311,7 @@ function renderDrawer(d) {
     h('button', { class: 'btn', onclick: guard(async () => { toast(t('aiRunning')); renderDrawer(await api('POST', withLang(`/products/${d.id}/ai-verify`))); toast(t('saved')); }) }, t('aiCheck')),
     h('button', { class: 'btn danger', onclick: guard(async () => { if (!confirm(t('delConfirm'))) return; await api('DELETE', '/products/' + d.id); toast(t('saved')); closeDrawer(); }) }, t('del')));
   showDrawer({ title: h('h2', {}, d.name, d.archived ? h('span', { class: 'badge archived' }, t('fArchived')) : null), actions,
-    body: h('div', {}, reportsCard, basics, cls, ingCard, imgs, namesCard, pricesCard, evid) });
+    body: h('div', {}, reportsCard, basics, cls, ingCard, imgs, namesCard, pricesCard, evid, mergeCard) });
 }
 
 // Eine Meldung mit Übernahme-Knöpfen

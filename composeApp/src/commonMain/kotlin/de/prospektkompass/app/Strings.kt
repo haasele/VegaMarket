@@ -260,7 +260,7 @@ object EnglishStrings : S {
         UiError.Kind.LOAD_OFFERS -> "Could not load deals: ${e.detail}"
         else -> e.detail ?: "Something went wrong"
     }
-    override val welcomeTitle = "Welcome to Prospekt-Kompass"
+    override val welcomeTitle = "Welcome to VeganMarket"
     override val welcomeSubtitle = "Supermarket deals, honestly sorted into vegan, vegetarian and animal-based."
     override val continueAsGuest = "Continue as guest"
     override val guestTitle = "Guest"
@@ -396,7 +396,7 @@ object GermanStrings : S {
         UiError.Kind.LOAD_OFFERS -> "Angebote konnten nicht geladen werden: ${e.detail}"
         else -> e.detail ?: "Etwas ist schiefgelaufen"
     }
-    override val welcomeTitle = "Willkommen bei Prospekt-Kompass"
+    override val welcomeTitle = "Willkommen bei VeganMarket"
     override val welcomeSubtitle = "Supermarkt-Angebote, ehrlich sortiert in vegan, vegetarisch und tierisch."
     override val continueAsGuest = "Als Gast fortfahren"
     override val guestTitle = "Gast"

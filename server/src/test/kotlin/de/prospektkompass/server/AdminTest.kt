@@ -224,4 +224,131 @@ class AdminTest {
         val log = a.auditLog()
         assertEquals(listOf("delete", "update"), log.map { it.action }) // neueste zuerst
     }
+
+    // ------------------------------------------------------------ Zusammenführen
+
+    private fun two(a: Offer, b: Offer): Triple<ProductStore, ProductAdmin, Pair<Long, Long>> {
+        val (s, ad) = setup()
+        return Triple(s, ad, s.must(a).productId!! to s.must(b).productId!!)
+    }
+
+    @Test fun mergeMovesNamesImagesPricesAndRemovesTheDuplicate() {
+        val keep = offer(title = "Haferdrink Barista", ean = null, brand = "Oatly", price = 149, img = "https://img/keep.jpg")
+        val dup = offer(title = "Oatly Hafer Barista Drink", ean = null, brand = "Oatly", price = 139, retailer = Retailer.REWE, img = "https://img/dup.jpg")
+        val (s, a, ids) = two(keep, dup)
+        val (target, source) = ids
+        a.merge(source, target)
+        assertNull(a.detail(source), "Duplikat ist weg"); assertEquals(1, s.productCount())
+        val d = a.detail(target)!!
+        assertEquals(setOf("https://img/keep.jpg", "https://img/dup.jpg"), d.images.map { it.url }.toSet())
+        assertEquals(setOf(Retailer.EDEKA, Retailer.REWE), d.prices.map { it.retailer }.toSet())
+        assertTrue(d.names.any { it.rawName == "Oatly Hafer Barista Drink" })
+        // Künftige Prospekte beider Titel landen beim Ziel (kein neues Duplikat)
+        assertEquals(target, s.must(dup).productId); assertEquals(target, s.must(keep).productId)
+        assertEquals(1, s.productCount())
+    }
+
+    @Test fun mergeAdoptsEanOrKeepsBothSoOffersWithEitherEanFindTheTarget() {
+        // Ziel ohne EAN übernimmt die EAN des Duplikats
+        val (s1, a1, id1) = two(offer(title = "Tofu natur", brand = "X", ean = null), offer(title = "Bio Tofu", brand = "X", ean = "4006381333931"))
+        a1.merge(id1.second, id1.first)
+        assertEquals("4006381333931", a1.detail(id1.first)!!.ean)
+        assertEquals(id1.first, s1.must(offer(title = "Irgendwas", brand = "X", ean = "4006381333931")).productId)
+        // Beide haben verschiedene EANs: Haupt-EAN bleibt, die andere wird weitere EAN
+        val (s2, a2, id2) = two(offer(title = "Tofu natur", brand = "X", ean = "4006381333931"), offer(title = "Tofu natur 2", brand = "X", ean = "4001686301326"))
+        a2.merge(id2.second, id2.first)
+        val d = a2.detail(id2.first)!!
+        assertEquals("4006381333931", d.ean); assertEquals(listOf("4001686301326"), d.otherEans)
+        assertEquals(id2.first, s2.must(offer(title = "Tofu natur 2", brand = "X", ean = "4001686301326")).productId, "Angebot mit der anderen EAN landet beim Ziel")
+        assertEquals(1, s2.productCount())
+        // weitere EANs sind nicht frei vergebbar
+        val other = a2.create(NewProduct("Anderes"))
+        assertEquals("ean_taken", assertFailsWith<AdminException> { a2.update(other, ProductEdit(ean = "4001686301326")) }.code)
+    }
+
+    @Test fun mergeDietRules() {
+        // Geprüftes (Admin) im Ziel gewinnt gegen Ungeprüftes
+        val (_, a, ids) = two(offer(title = "A", brand = null, ean = null), offer(title = "B", brand = null, ean = null))
+        a.update(ids.first, ProductEdit(diet = Diet.VEGETARIAN)); a.merge(ids.second, ids.first)
+        assertEquals(Diet.VEGETARIAN, a.detail(ids.first)!!.diet)
+        // Geprüftes im Duplikat gewinnt gegen Ungeprüftes im Ziel
+        val (_, a2, id2) = two(offer(title = "C", brand = null, ean = null), offer(title = "D", brand = null, ean = null))
+        a2.update(id2.second, ProductEdit(diet = Diet.ANIMAL)); a2.merge(id2.second, id2.first)
+        val d2 = a2.detail(id2.first)!!
+        assertEquals(Diet.ANIMAL, d2.diet); assertEquals(Verification.VERIFIED, d2.dietVerification)
+    }
+
+    @Test fun mergeUnverifiedConflictTakesTheStricterAndMarksItDisputed() {
+        val vegan = offer(title = "E", brand = null, ean = null).copy(diet = Diet.VEGAN)
+        val animal = offer(title = "F", brand = null, ean = null).copy(diet = Diet.ANIMAL)
+        val (_, a, ids) = two(vegan, animal)
+        a.merge(ids.second, ids.first)
+        val d = a.detail(ids.first)!!
+        assertEquals(Diet.ANIMAL, d.diet, "im Zweifel nie vegan"); assertEquals(Verification.DISPUTED, d.dietVerification)
+    }
+
+    @Test fun mergeFillsGapsAndCombinesIngredientsAndReports() {
+        val (s, a) = setup(3)
+        val t = s.must(offer(title = "G", brand = null, ean = null)).productId!!
+        val src = s.must(offer(title = "H", brand = "Marke", ean = null)).productId!!
+        a.update(src, ProductEdit(category = "Drinks", ingredients = "Wasser, Hafer"))
+        report(a, 1, t, price); report(a, 1, src, price) // dieselbe Person, derselbe Typ -> bleibt eine Meldung
+        report(a, 2, src, price); report(a, 3, src, ReportRequest(ReportType.WRONG_IMAGE))
+        a.merge(src, t)
+        val d = a.detail(t)!!
+        assertEquals("Marke", d.brand); assertEquals("Drinks", d.category); assertEquals("Wasser, Hafer", d.ingredients)
+        assertEquals(Verification.VERIFIED, d.ingredientsVerification)
+        val q = a.reportedProducts().single()
+        assertEquals(3, q.distinctUsers, "Meldungen werden zusammengezählt (3 verschiedene Personen)")
+        assertEquals(4 - 1, q.reports.size, "doppelte Meldung derselben Person wurde zusammengelegt")
+        assertTrue(a.reportedProducts(includeBelowThreshold = true).all { it.productId == t })
+    }
+
+    @Test fun mergeKeepsLockedPricesAndDoesNotDuplicateIdenticalOnes() {
+        val (s, a, ids) = two(offer(title = "I", brand = null, ean = null, price = 149), offer(title = "J", brand = null, ean = null, price = 149))
+        val (t, src) = ids
+        a.updatePrice(a.detail(t)!!.prices.single().id, PriceEdit(priceCents = 99)) // Ziel: korrigiert auf 0,99
+        a.merge(src, t)
+        val prices = a.detail(t)!!.prices
+        assertEquals(1, prices.size, "gleicher Händler/Zeitraum: gesperrter Preis des Ziels hat Vorrang")
+        assertEquals(99, prices.single().priceCents); assertTrue(prices.single().locked)
+    }
+
+    @Test fun mergeImagesSameUrlIsDeduplicatedAndPrimaryStays() {
+        val (s, a, ids) = two(offer(title = "K", brand = null, ean = null, img = "https://img/same.jpg"), offer(title = "L", brand = null, ean = null, img = "https://img/same.jpg", retailer = Retailer.LIDL))
+        a.addImage(ids.first, NewImage("https://img/own.jpg", primary = true))
+        a.merge(ids.second, ids.first)
+        val imgs = a.detail(ids.first)!!.images
+        assertEquals(2, imgs.size); assertEquals(1, imgs.count { it.primary })
+        assertEquals("https://img/own.jpg", imgs.first { it.primary }.url)
+    }
+
+    @Test fun mergeValidation() {
+        val (_, a, ids) = two(offer(title = "M", brand = null, ean = null), offer(title = "N", brand = null, ean = null))
+        assertEquals("merge_same", assertFailsWith<AdminException> { a.merge(ids.first, ids.first) }.code)
+        assertEquals(404, assertFailsWith<AdminException> { a.merge(ids.first, 9999) }.status)
+        assertEquals(404, assertFailsWith<AdminException> { a.merge(9999, ids.first) }.status)
+    }
+
+    @Test fun deletingAMergedProductAlsoBlocksItsOtherEans() {
+        val (s, a, ids) = two(offer(title = "O", brand = null, ean = "4006381333931"), offer(title = "P", brand = null, ean = "4001686301326"))
+        a.merge(ids.second, ids.first)
+        a.delete(ids.first)
+        assertNull(s.ingest(offer(title = "Egal", brand = null, ean = "4001686301326")), "weitere EAN ist ebenfalls gesperrt")
+    }
+
+    @Test fun duplicateCandidatesSuggestSimilarProductsAndSkipDifferentEans() {
+        val (s, a) = setup()
+        val base = s.must(offer(title = "Haferdrink Barista", brand = "Oatly", ean = null)).productId!!
+        val similar = s.must(offer(title = "Oatly Haferdrink Barista Edition", brand = "Oatly", ean = null, retailer = Retailer.REWE)).productId!!
+        s.must(offer(title = "Spaghetti", brand = "Barilla", ean = null))
+        val differentEan = s.must(offer(title = "Haferdrink Barista Oatly", brand = "Oatly", ean = "4006381333931", retailer = Retailer.LIDL)).productId!!
+        val c = a.duplicateCandidates(base).map { it.id }
+        assertTrue(similar in c, "ähnlicher Name + gleiche Marke wird vorgeschlagen")
+        assertTrue(differentEan in c, "ohne EAN beim Original: Kandidat mit EAN ist erlaubt")
+        assertTrue(c.none { a.detail(it)!!.name == "Spaghetti" })
+        // zwei Produkte mit verschiedenen EANs sind verschiedene Artikel -> kein Vorschlag
+        val withEan = s.must(offer(title = "Haferdrink Barista", brand = "Oatly", ean = "4001686301326", retailer = Retailer.PENNY)).productId!!
+        assertTrue(a.duplicateCandidates(withEan).none { it.id == differentEan })
+    }
 }

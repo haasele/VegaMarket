@@ -51,6 +51,13 @@ object ProductTombstones : Table("product_tombstone") {
     override val primaryKey = PrimaryKey(key)
 }
 
+/** Weitere EANs eines Produkts (z. B. nach dem Zusammenführen zweier Einträge mit verschiedenen Barcodes). */
+object ProductEans : Table("product_extra_ean") {
+    val ean = varchar("ean", 14)
+    val productId = long("product_id").references(ProductTable.id)
+    override val primaryKey = PrimaryKey(ean)
+}
+
 /** Alle bekannten Schreibweisen/ähnlichen Namen eines Produkts (normalisiert zum Abgleich). */
 object ProductNames : Table("product_name") {
     val productId = long("product_id").references(ProductTable.id)
@@ -132,10 +139,11 @@ class ProductStore {
         if (!ProductTombstones.selectAll().where { ProductTombstones.key inList tomb }.empty()) return@transaction null
         val existing: Long? =
             (ean?.let { e -> ProductTable.selectAll().where { ProductTable.ean eq e }.singleOrNull()?.get(ProductTable.id) })
+                ?: (ean?.let { e -> ProductEans.selectAll().where { ProductEans.ean eq e }.singleOrNull()?.get(ProductEans.productId) })
                 ?: ProductNames.selectAll().where { ProductNames.normName eq aliasKey }.map { it[ProductNames.productId] }.distinct()
                     .singleOrNull()?.takeIf { pid -> // Alias nur nutzen, wenn EAN nicht widerspricht
                         val pe = ProductTable.selectAll().where { ProductTable.id eq pid }.single()[ProductTable.ean]
-                        ean == null || pe == null || pe == ean
+                        ean == null || pe == null || pe == ean || !ProductEans.selectAll().where { (ProductEans.ean eq ean) and (ProductEans.productId eq pid) }.empty()
                     }
         val pid = existing ?: ProductTable.insert {
             it[ProductTable.ean] = ean; it[name] = o.title; it[brand] = o.brand; it[category] = o.category

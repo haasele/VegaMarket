@@ -27,6 +27,8 @@ data class AdminProductDetail(
     val images: List<AdminImage>, val names: List<AdminName>, val prices: List<AdminPrice>,
     val runs: List<AdminRun>, val evidence: List<EvidenceInfo> = emptyList(), val verificationSummary: String? = null,
     val reports: List<ReportInfo> = emptyList(),
+    /** Weitere EANs, die nach einem Zusammenführen ebenfalls zu diesem Produkt gehören. */
+    val otherEans: List<String> = emptyList(),
 )
 
 /** Felder, die der Admin ändern darf; null = unverändert. Leerer String bei brand/category/ingredients = löschen. */
@@ -43,6 +45,8 @@ data class NewProduct(
 )
 
 @Serializable data class NewImage(val url: String, val primary: Boolean = false, val verification: Verification = Verification.VERIFIED)
+/** Dieses Produkt (Duplikat) in [targetId] zusammenführen: alle Daten wandern ins Ziel, dieses Produkt verschwindet. */
+@Serializable data class MergeRequest(val targetId: Long)
 @Serializable data class NewName(val name: String)
 @Serializable data class PriceEdit(val priceCents: Int? = null, val originalPriceCents: Int? = null, val unit: String? = null, val validFrom: String? = null, val validTo: String? = null)
 @Serializable data class NewPrice(val retailer: Retailer, val priceCents: Int, val originalPriceCents: Int? = null, val unit: String? = null, val validFrom: String, val validTo: String)

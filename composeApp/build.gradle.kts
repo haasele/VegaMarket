@@ -53,7 +53,7 @@ compose.desktop {
         mainClass = "de.prospektkompass.app.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "Prospekt-Kompass"
+            packageName = "VeganMarket"
             packageVersion = "1.0.0"
         }
     }

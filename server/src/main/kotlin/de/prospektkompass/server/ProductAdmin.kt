@@ -152,6 +152,11 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
 
     // ------------------------------------------------------------------ Produkte
 
+    /** Ist die EAN schon vergeben (Haupt-EAN oder weitere EAN eines anderen Produkts)? */
+    private fun eanTaken(ean: String, exceptProduct: Long?): Boolean =
+        ProductTable.selectAll().where { ProductTable.ean eq ean }.any { it[ProductTable.id] != exceptProduct } ||
+            ProductEans.selectAll().where { ProductEans.ean eq ean }.any { it[ProductEans.productId] != exceptProduct }
+
     private fun imageOf(pid: Long): String? {
         val imgs = ProductImages.selectAll().where { (ProductImages.productId eq pid) and (ProductImages.verification neq Verification.REJECTED.name) }.toList()
         return (imgs.firstOrNull { it[ProductImages.primary] } ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.VERIFIED.name } ?: imgs.firstOrNull())?.get(ProductImages.url)
@@ -200,13 +205,14 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
             evidence = r[ProductTable.verificationEvidence]?.let { runCatching { json.decodeFromString<List<EvidenceInfo>>(it) }.getOrNull() }.orEmpty(),
             verificationSummary = r[ProductTable.verificationSummary],
             reports = openReports(id),
+            otherEans = ProductEans.selectAll().where { ProductEans.productId eq id }.map { it[ProductEans.ean] },
         )
     }
 
     fun create(n: NewProduct): Long = transaction {
         val name = n.name.trim().also { if (it.isEmpty() || it.length > 255) throw AdminException("invalid_name") }
         val ean = n.ean?.trim()?.takeIf { it.isNotEmpty() }?.let { Ean.normalize(it) ?: throw AdminException("invalid_ean") }
-        if (ean != null && !ProductTable.selectAll().where { ProductTable.ean eq ean }.empty()) throw AdminException("ean_taken", 409)
+        if (ean != null && eanTaken(ean, null)) throw AdminException("ean_taken", 409)
         val pid = ProductTable.insert {
             it[ProductTable.ean] = ean; it[ProductTable.name] = name; it[nameLocked] = true; it[brand] = n.brand?.trim()?.takeIf { b -> b.isNotEmpty() }
             it[category] = n.category?.trim()?.takeIf { c -> c.isNotEmpty() }
@@ -233,7 +239,7 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
         e.category?.let { c -> ProductTable.update({ ProductTable.id eq id }) { it[category] = c.trim().takeIf { x -> x.isNotEmpty() } } }
         e.ean?.let { raw ->
             val ean = raw.trim().takeIf { it.isNotEmpty() }?.let { Ean.normalize(it) ?: throw AdminException("invalid_ean") }
-            if (ean != null && !ProductTable.selectAll().where { (ProductTable.ean eq ean) and (ProductTable.id neq id) }.empty()) throw AdminException("ean_taken", 409)
+            if (ean != null && eanTaken(ean, id)) throw AdminException("ean_taken", 409)
             ProductTable.update({ ProductTable.id eq id }) { it[ProductTable.ean] = ean }
         }
         e.diet?.let { d ->
@@ -264,9 +270,11 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
         val row = ProductTable.selectAll().where { ProductTable.id eq id }.singleOrNull() ?: throw AdminException("not_found", 404)
         val keys = buildList {
             row[ProductTable.ean]?.let { add("ean:$it") }
+            ProductEans.selectAll().where { ProductEans.productId eq id }.forEach { add("ean:${it[ProductEans.ean]}") }
             ProductNames.selectAll().where { ProductNames.productId eq id }.forEach { add("name:${it[ProductNames.normName]}") }
         }
         keys.forEach { k -> ProductTombstones.insertIgnore { it[key] = k; it[deletedAt] = now() } }
+        ProductEans.deleteWhere { productId eq id }
         ProductReports.deleteWhere { productId eq id }
         VerificationRuns.deleteWhere { productId eq id }
         ProductPrices.deleteWhere { productId eq id }
@@ -274,6 +282,131 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
         ProductNames.deleteWhere { productId eq id }
         ProductTable.deleteWhere { ProductTable.id eq id }
         Unit
+    }
+
+    // ------------------------------------------------------------------ Duplikate zusammenführen
+
+    private fun dietRank(d: Diet) = when (d) { Diet.VEGAN -> 0; Diet.VEGETARIAN -> 1; Diet.ANIMAL -> 2; else -> 3 } // unklar = am strengsten (sicher)
+
+    /**
+     * Führt [sourceId] (das Duplikat) in [targetId] zusammen und löscht das Duplikat. Das Ziel behält seine Daten; Lücken werden aus dem
+     * Duplikat gefüllt. Namen, Bilder, Preise, Meldungen, Prüfläufe und EANs wandern ins Ziel, sodass künftige Prospekt-Angebote des
+     * Duplikats (Name oder EAN) beim Ziel landen und kein neues Duplikat entsteht. Bei Einstufung/Zutaten gilt: Geprüftes schlägt
+     * Ungeprüftes; bei Widerspruch ohne Prüfung gewinnt die strengere Einstufung und das Ergebnis gilt als strittig.
+     */
+    fun merge(sourceId: Long, targetId: Long): Unit = transaction {
+        if (sourceId == targetId) throw AdminException("merge_same")
+        val s = ProductTable.selectAll().where { ProductTable.id eq sourceId }.singleOrNull() ?: throw AdminException("not_found", 404)
+        val t = ProductTable.selectAll().where { ProductTable.id eq targetId }.singleOrNull() ?: throw AdminException("not_found", 404)
+
+        // EANs: die des Duplikats freigeben (eindeutiger Index), dann beim Ziel eintragen
+        val sEan = s[ProductTable.ean]; val tEan = t[ProductTable.ean]
+        if (sEan != null) {
+            ProductTable.update({ ProductTable.id eq sourceId }) { it[ean] = null }
+            if (tEan == null) ProductTable.update({ ProductTable.id eq targetId }) { it[ean] = sEan }
+            else if (tEan != sEan) ProductEans.insertIgnore { it[ean] = sEan; it[productId] = targetId }
+        }
+        ProductEans.update({ ProductEans.productId eq sourceId }) { it[productId] = targetId }
+
+        // Namen und Schreibweisen
+        ProductNames.selectAll().where { ProductNames.productId eq sourceId }.toList().forEach { n ->
+            ProductNames.insertIgnore { it[productId] = targetId; it[normName] = n[ProductNames.normName]; it[rawName] = n[ProductNames.rawName]; it[origin] = n[ProductNames.origin] }
+        }
+        ProductNames.insertIgnore {
+            it[productId] = targetId; it[normName] = ProductStore.norm(listOfNotNull(s[ProductTable.brand], s[ProductTable.name]).joinToString(" "))
+            it[rawName] = s[ProductTable.name]; it[origin] = "merge"
+        }
+        ProductNames.deleteWhere { productId eq sourceId }
+
+        // Bilder: gleiche URL -> Ziel gewinnt (außer das Ziel ist noch ungeprüft); sonst verschieben
+        val tHasPrimary = ProductImages.selectAll().where { (ProductImages.productId eq targetId) and ProductImages.primary }.any()
+        ProductImages.selectAll().where { ProductImages.productId eq sourceId }.toList().forEach { img ->
+            val same = ProductImages.selectAll().where { (ProductImages.productId eq targetId) and (ProductImages.url eq img[ProductImages.url]) }.firstOrNull()
+            if (same != null) {
+                if (same[ProductImages.verification] == Verification.UNVERIFIED.name && img[ProductImages.verification] != Verification.UNVERIFIED.name)
+                    ProductImages.update({ ProductImages.id eq same[ProductImages.id] }) { it[verification] = img[ProductImages.verification] }
+                ProductImages.deleteWhere { id eq img[ProductImages.id] }
+            } else ProductImages.update({ ProductImages.id eq img[ProductImages.id] }) {
+                it[productId] = targetId; if (tHasPrimary) it[primary] = false
+            }
+        }
+
+        // Preise: identische Zeilen zusammenlegen; ein gesperrter (korrigierter) Preis des Ziels hat Vorrang
+        ProductPrices.selectAll().where { ProductPrices.productId eq sourceId }.toList().forEach { p ->
+            val ofTarget = ProductPrices.selectAll().where { (ProductPrices.productId eq targetId) and (ProductPrices.retailer eq p[ProductPrices.retailer]) and (ProductPrices.validFrom eq p[ProductPrices.validFrom]) }.toList()
+            val identical = ofTarget.firstOrNull { it[ProductPrices.priceCents] == p[ProductPrices.priceCents] }
+            when {
+                identical != null -> { if (p[ProductPrices.locked]) ProductPrices.update({ ProductPrices.id eq identical[ProductPrices.id] }) { it[locked] = true }; ProductPrices.deleteWhere { id eq p[ProductPrices.id] } }
+                ofTarget.any { it[ProductPrices.locked] } -> ProductPrices.deleteWhere { id eq p[ProductPrices.id] }
+                else -> ProductPrices.update({ ProductPrices.id eq p[ProductPrices.id] }) { it[productId] = targetId }
+            }
+        }
+
+        // Meldungen: dieselbe Person + derselbe Typ bleibt eine Meldung
+        ProductReports.selectAll().where { ProductReports.productId eq sourceId }.toList().forEach { r ->
+            val dup = r[ProductReports.status] == ReportStatus.OPEN.name && !ProductReports.selectAll().where {
+                (ProductReports.productId eq targetId) and (ProductReports.userId eq r[ProductReports.userId]) and
+                    (ProductReports.type eq r[ProductReports.type]) and (ProductReports.status eq ReportStatus.OPEN.name)
+            }.empty()
+            if (dup) ProductReports.deleteWhere { id eq r[ProductReports.id] } else ProductReports.update({ ProductReports.id eq r[ProductReports.id] }) { it[productId] = targetId }
+        }
+        VerificationRuns.update({ VerificationRuns.productId eq sourceId }) { it[productId] = targetId }
+
+        // Felder: Ziel behält seine Werte, Lücken füllen
+        if (t[ProductTable.brand] == null && s[ProductTable.brand] != null) ProductTable.update({ ProductTable.id eq targetId }) { it[brand] = s[ProductTable.brand] }
+        if (t[ProductTable.category] == null && s[ProductTable.category] != null) ProductTable.update({ ProductTable.id eq targetId }) { it[category] = s[ProductTable.category] }
+        if (t[ProductTable.verificationSummary] == null && s[ProductTable.verificationSummary] != null) ProductTable.update({ ProductTable.id eq targetId }) {
+            it[verificationSummary] = s[ProductTable.verificationSummary]; it[verificationEvidence] = s[ProductTable.verificationEvidence]
+            it[verificationModel] = s[ProductTable.verificationModel]; it[lastVerifiedAt] = s[ProductTable.lastVerifiedAt]
+        }
+
+        // Einstufung: Geprüftes schlägt Ungeprüftes; sonst gewinnt bei Widerspruch die strengere und das Ergebnis gilt als strittig
+        val tv = Verification.valueOf(t[ProductTable.dietVerification]); val sv = Verification.valueOf(s[ProductTable.dietVerification])
+        val tDiet = Diet.valueOf(t[ProductTable.diet]); val sDiet = Diet.valueOf(s[ProductTable.diet])
+        val takeSource = tv != Verification.VERIFIED && (sv == Verification.VERIFIED || (sDiet != tDiet && dietRank(sDiet) > dietRank(tDiet)))
+        if (takeSource) ProductTable.update({ ProductTable.id eq targetId }) {
+            it[diet] = sDiet.name; it[dietConfidence] = s[ProductTable.dietConfidence]; it[dietReason] = s[ProductTable.dietReason]
+            it[dietVerification] = if (sv == Verification.VERIFIED) sv.name else if (sDiet != tDiet) Verification.DISPUTED.name else sv.name
+            it[dietVerifiedBy] = s[ProductTable.dietVerifiedBy]
+        } else if (tv != Verification.VERIFIED && sv != Verification.VERIFIED && sDiet != tDiet) {
+            ProductTable.update({ ProductTable.id eq targetId }) { it[dietVerification] = Verification.DISPUTED.name }
+        }
+
+        // Zutaten: Geprüftes schlägt Ungeprüftes; sonst Lücken füllen
+        val tIngV = Verification.valueOf(t[ProductTable.ingredientsVerification]); val sIngV = Verification.valueOf(s[ProductTable.ingredientsVerification])
+        if (s[ProductTable.ingredients] != null && tIngV != Verification.VERIFIED && (sIngV == Verification.VERIFIED || t[ProductTable.ingredients] == null))
+            ProductTable.update({ ProductTable.id eq targetId }) {
+                it[ingredients] = s[ProductTable.ingredients]; it[ingredientsSource] = s[ProductTable.ingredientsSource]; it[ingredientsVerification] = sIngV.name
+            }
+
+        ProductTable.update({ ProductTable.id eq targetId }) { it[updatedAt] = now() }
+        ProductTable.deleteWhere { ProductTable.id eq sourceId } // alles Abhängige wurde verschoben oder entfernt
+        Unit
+    }
+
+    /** Mögliche Duplikate zu einem Produkt (ähnlicher Name und/oder gleiche Marke). Produkte mit unterschiedlicher EAN gelten als verschiedene Artikel. */
+    fun duplicateCandidates(id: Long): List<AdminProductSummary> = transaction {
+        val me = ProductTable.selectAll().where { ProductTable.id eq id }.singleOrNull() ?: throw AdminException("not_found", 404)
+        fun tokens(name: String) = ProductStore.norm(name).split(' ').filter { it.length >= 2 }.toSet()
+        val mine = tokens(me[ProductTable.name]); val myBrand = ProductStore.norm(me[ProductTable.brand].orEmpty())
+        val myEans = setOfNotNull(me[ProductTable.ean]) + ProductEans.selectAll().where { ProductEans.productId eq id }.map { it[ProductEans.ean] }
+        if (mine.isEmpty()) return@transaction emptyList()
+        ProductTable.selectAll().where { ProductTable.id neq id }.mapNotNull { o ->
+            val theirEans = setOfNotNull(o[ProductTable.ean]) + ProductEans.selectAll().where { ProductEans.productId eq o[ProductTable.id] }.map { it[ProductEans.ean] }
+            if (myEans.isNotEmpty() && theirEans.isNotEmpty() && myEans.intersect(theirEans).isEmpty()) return@mapNotNull null
+            val theirs = tokens(o[ProductTable.name]); if (theirs.isEmpty()) return@mapNotNull null
+            val inter = mine.intersect(theirs).size.toDouble()
+            val jaccard = inter / (mine.size + theirs.size - inter)
+            val contained = mine.all { it in theirs } || theirs.all { it in mine }
+            val sameBrand = myBrand.isNotEmpty() && myBrand == ProductStore.norm(o[ProductTable.brand].orEmpty())
+            val score = jaccard + (if (contained) 0.3 else 0.0) + (if (sameBrand) 0.3 else 0.0)
+            val eanMatch = myEans.isNotEmpty() && myEans.intersect(theirEans).isNotEmpty()
+            if (score >= 0.6 || eanMatch) score + (if (eanMatch) 5.0 else 0.0) to o else null
+        }.sortedByDescending { it.first }.take(10).map { (_, o) ->
+            val pid = o[ProductTable.id]
+            AdminProductSummary(pid, o[ProductTable.ean], o[ProductTable.name], o[ProductTable.brand], Diet.valueOf(o[ProductTable.diet]),
+                Verification.valueOf(o[ProductTable.dietVerification]), o[ProductTable.archived], openCount(pid), imageOf(pid))
+        }
     }
 
     // ------------------------------------------------------------------ manuelle Prüfung

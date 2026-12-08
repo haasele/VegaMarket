@@ -127,7 +127,7 @@ fun main(args: Array<String>) {
     println("Quelle: $source\nZiel:   $db")
     val stream: InputStream = if (source.startsWith("http")) {
         val http = HttpClient.newBuilder().proxy(ProxySelector.getDefault()).followRedirects(HttpClient.Redirect.ALWAYS).build()
-        http.send(HttpRequest.newBuilder(URI.create(source)).header("User-Agent", "Prospekt-Kompass/0.1").build(), HttpResponse.BodyHandlers.ofInputStream()).body()
+        http.send(HttpRequest.newBuilder(URI.create(source)).header("User-Agent", "VeganMarket/0.1").build(), HttpResponse.BodyHandlers.ofInputStream()).body()
     } else java.io.File(source).inputStream()
     OffCatalog(db).use { c ->
         val n = c.import(stream) { read, kept -> println("  $read Zeilen gelesen, $kept deutsche Produkte") }

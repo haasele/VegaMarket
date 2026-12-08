@@ -54,7 +54,7 @@ class Db(url: String) {
         // SQLite kennt keine parallelen Schreib-Transaktionen
         org.jetbrains.exposed.sql.transactions.TransactionManager.manager.defaultIsolationLevel =
             Connection.TRANSACTION_SERIALIZABLE
-        transaction { SchemaUtils.createMissingTablesAndColumns(Users, Favorites, ShoppingItems, ProductTable, ProductNames, ProductImages, ProductPrices, VerificationRuns, ProductTombstones, ProductReports, AdminAuditLog) }
+        transaction { SchemaUtils.createMissingTablesAndColumns(Users, Favorites, ShoppingItems, ProductTable, ProductNames, ProductImages, ProductPrices, VerificationRuns, ProductTombstones, ProductReports, AdminAuditLog, ProductEans) }
     }
 
     // ---- Benutzer

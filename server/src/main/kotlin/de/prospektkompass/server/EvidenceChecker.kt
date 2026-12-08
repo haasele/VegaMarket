@@ -26,7 +26,7 @@ class SafePageFetcher : PageFetcher {
         repeat(4) {
             if (!isSafe(current)) return@withContext null
             val req = HttpRequest.newBuilder(URI.create(current)).timeout(Duration.ofSeconds(20))
-                .header("User-Agent", "Prospekt-Kompass-Verifier/0.1").header("Accept", "text/html,text/plain").GET().build()
+                .header("User-Agent", "VeganMarket-Verifier/0.1").header("Accept", "text/html,text/plain").GET().build()
             val resp = try { http.send(req, HttpResponse.BodyHandlers.ofInputStream()) } catch (e: Exception) { return@withContext null }
             val code = resp.statusCode()
             if (code in 300..399) {

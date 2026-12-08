@@ -1,8 +1,11 @@
-# Prospekt-Kompass
+# VeganMarket
 
 Aggregiert Supermarkt-Prospekte (EDEKA, REWE, Kaufland, PENNY, Lidl, Netto, ALDI) und stuft jedes Angebot als
 **vegan / vegetarisch / tierisch / unklar / Non-Food** ein. Gäste können browsen und Modi nutzen; mit Login werden
 Einstellungen, Favoriten und Einkaufsliste gespeichert.
+
+> Hinweis: Der interne Code-Namespace (`de.prospektkompass`), der Datenbank-Dateiname (`prospekt-kompass.db`) und der JWT-Aussteller
+> heißen aus Kompatibilitätsgründen weiter so, damit bestehende Daten und Anmeldungen gültig bleiben. Sichtbar heißt das Projekt VeganMarket.
 
 ## Module
 - `shared`      – Kotlin Multiplatform: Datenmodelle, **DietClassifier**, **ModeFilter** (reines Kotlin, getestet)
@@ -85,9 +88,15 @@ jemand die Admin-Adresse zuerst registrieren). Das Panel kann: Produkte anlegen,
 (ausgeblendet, Daten bleiben), löschen (endgültig; EAN/Namen werden gesperrt, damit der nächste Prospekt sie nicht neu anlegt),
 Einstufung und Zutaten setzen und als geprüft markieren, Bilder hinzufügen/als Hauptbild setzen/ablehnen, Namen und ähnliche Namen
 pflegen, Preise korrigieren (korrigierte Preise sind gesperrt und werden vom Prospekt nicht überschrieben), die KI-Prüfung starten
-und alles im Protokoll nachlesen. Ein vom Admin gesetzter Name ersetzt den Prospekt-Titel in der Anzeige.
+**Duplikate zusammenführen** (der geöffnete Eintrag ist das Duplikat und wird in ein gewähltes Produkt überführt; das Panel schlägt
+ähnliche Produkte vor) und alles im Protokoll nachlesen. Ein vom Admin gesetzter Name ersetzt den Prospekt-Titel in der Anzeige.
 Sicherheit: strenge CSP (nur eigene Skripte), Inhalte werden nur als Text gerendert (kein HTML aus Nutzer-Freitext), alle Änderungen
 werden protokolliert (`admin_audit`).
+
+**Zusammenführen:** Namen/Schreibweisen, Bilder, Preise, Meldungen, Prüfläufe und EANs wandern ins Ziel, das Duplikat wird gelöscht. Künftige
+Prospekt-Angebote des Duplikats (Name oder EAN, auch eine zweite EAN) landen beim Ziel, es entsteht kein neues Duplikat. Das Ziel behält
+seine Werte und füllt Lücken; bei Einstufung/Zutaten schlägt Geprüftes Ungeprüftes, bei ungeprüftem Widerspruch gewinnt die strengere
+Einstufung und das Ergebnis gilt als strittig. Vorschläge ignorieren Produkte mit verschiedenen EANs (verschiedene Artikel).
 
 **Melden:** In der Produktansicht der App gibt es "Problem melden" (nur angemeldet, damit jede Person einmal zählt). Vorlagen:
 Name/Beschreibung falsch, Einstufung falsch (mit Vorschlag vegan/vegetarisch/tierisch), Preis falsch (richtiger Preis und/oder Text),

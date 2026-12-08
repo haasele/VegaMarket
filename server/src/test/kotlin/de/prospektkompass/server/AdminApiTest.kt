@@ -112,4 +112,22 @@ class AdminApiTest {
         assertTrue("script-src 'self'" in csp && "frame-ancestors 'none'" in csp, csp)
         assertEquals("nosniff", r.headers["X-Content-Type-Options"])
     }
+
+    @Test fun mergeRouteRequiresAdminAndRewiresOffers() = withApp { e ->
+        val user = e.client.register("normal@shop.de"); val admin = e.client.register("admin@shop.de")
+        val offers = e.client.get("/api/offers").body<OffersResponse>().offers
+        val src = offers.first { it.title == "Spaghetti" }.productId!!; val target = offers.first { it.title == "Basmati Reis" }.productId!!
+        assertEquals(HttpStatusCode.Forbidden, e.client.post("/api/admin/products/$src/merge") { bearerAuth(user); contentType(ContentType.Application.Json); setBody(MergeRequest(target)) }.status)
+        val same = e.client.post("/api/admin/products/$src/merge") { bearerAuth(admin); contentType(ContentType.Application.Json); setBody(MergeRequest(src)) }
+        assertEquals(HttpStatusCode.BadRequest, same.status); assertEquals("merge_same", same.body<ErrorResponse>().code)
+        val before = e.client.get("/api/admin/products") { bearerAuth(admin) }.body<AdminProductList>().total
+        val merged = e.client.post("/api/admin/products/$src/merge") { bearerAuth(admin); contentType(ContentType.Application.Json); setBody(MergeRequest(target)) }.body<AdminProductDetail>()
+        assertEquals(target, merged.id); assertTrue(merged.names.any { it.rawName == "Spaghetti" })
+        assertEquals(before - 1, e.client.get("/api/admin/products") { bearerAuth(admin) }.body<AdminProductList>().total)
+        assertEquals(HttpStatusCode.NotFound, e.client.get("/api/admin/products/$src") { bearerAuth(admin) }.status)
+        val after = e.client.get("/api/offers").body<OffersResponse>().offers
+        assertEquals(target, after.first { it.title == "Spaghetti" }.productId, "das Spaghetti-Angebot gehört jetzt zum Ziel-Produkt")
+        assertTrue(e.client.get("/api/admin/audit") { bearerAuth(admin) }.body<List<AuditEntry>>().any { it.action == "merge" })
+        assertTrue(e.client.get("/api/admin/products/$target/duplicates") { bearerAuth(admin) }.status == HttpStatusCode.OK)
+    }
 }

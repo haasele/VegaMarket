@@ -52,7 +52,7 @@ class OpenFoodFactsImageResolver(
             "&tagtype_0=countries&tag_contains_0=contains&tag_0=germany" +
             "&search_terms=" + URLEncoder.encode(query, Charsets.UTF_8)
         val req = HttpRequest.newBuilder(URI.create(url))
-            .header("User-Agent", "Prospekt-Kompass/0.1 (Open-Source-Prospektaggregator)")
+            .header("User-Agent", "VeganMarket/0.1 (open-source offer aggregator)")
             .timeout(Duration.ofSeconds(20)).GET().build()
         return try {
             val resp = withContext(Dispatchers.IO) { http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).await() }
