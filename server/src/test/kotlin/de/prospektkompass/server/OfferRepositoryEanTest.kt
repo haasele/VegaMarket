@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class OfferRepositoryEanTest {
     private fun offer(id: String, title: String, ean: String?, brand: String? = null) = RawOffer(
@@ -20,8 +21,9 @@ class OfferRepositoryEanTest {
 
     private val catalog = object : ProductCatalog {
         val items = mapOf(
-            "4006381333931" to CatalogProduct("4006381333931", "Hafer Drink", "X", "https://img/a.400.jpg", "en:vegan", "Hafer, Wasser", true),
-            "4000000000006" to CatalogProduct("4000000000006", "Pudding", "Y", "", "en:non-vegan,en:vegetarian-status-unknown", "Milch, Zucker", false),
+            "4006381333931" to CatalogProduct("4006381333931", "Hafer Drink", "X", "https://img/a.400.jpg", "en:vegan", "Hafer, Wasser", true, "en:the-vegan-society"),
+            "4000000000006" to CatalogProduct("4000000000006", "Pudding", "Y", "", "en:non-vegan,en:vegetarian-status-unknown", "Milch, Zucker", false, "en:vegan"),
+            "4001686301326" to CatalogProduct("4001686301326", "Drink ohne Siegel", "Z", "", "en:vegan", "Wasser", true, ""),
         )
         override fun byEan(ean: String) = items[ean]
     }
@@ -52,5 +54,31 @@ class OfferRepositoryEanTest {
         assertNull(bad.ean); assertNull(bad.ingredients)
         val unknown = run(offer("4", "Drink", "5449000000996")).single() // gültig, aber nicht im Katalog
         assertEquals("5449000000996", unknown.ean); assertNull(unknown.ingredients)
+    }
+
+    @Test
+    fun sealPlusIngredientAnalysisCorroboratesWithoutAi() {
+        Db("jdbc:sqlite:" + java.io.File.createTempFile("corr", ".db").also { it.deleteOnExit() }.absolutePath)
+        val store = ProductStore()
+        val repo = OfferRepository(listOf(Provider(listOf(offer("1", "Drink", "4006381333931")))), images = null, catalog = catalog, store = store)
+        runBlocking { repo.refresh() }
+        val o = repo.offers.single()
+        assertTrue(o.dietVerified, "Siegel + Zutatenanalyse stimmen überein -> gegengeprüft")
+        assertEquals("Vegan-Siegel + Zutatenanalyse", store.detail(o.productId!!)!!.dietVerifiedBy)
+        // Herstellerangabe allein ("en:vegan") bestätigt nie
+        val noSeal = OfferRepository(listOf(Provider(listOf(offer("2", "Drink ohne Siegel", "4001686301326")))), images = null, catalog = catalog, store = store)
+        runBlocking { noSeal.refresh() }
+        assertFalse(noSeal.offers.single().dietVerified)
+    }
+
+    @Test
+    fun veganClaimButNonVeganIngredientsIsConflict() {
+        Db("jdbc:sqlite:" + java.io.File.createTempFile("conf", ".db").also { it.deleteOnExit() }.absolutePath)
+        val store = ProductStore()
+        val repo = OfferRepository(listOf(Provider(listOf(offer("3", "Vegane Pudding Creme", "4000000000006")))), images = null, catalog = catalog, store = store)
+        runBlocking { repo.refresh() }
+        val o = repo.offers.single()
+        assertEquals(Diet.UNKNOWN, o.diet); assertFalse(o.dietVerified)
+        assertEquals(Verification.DISPUTED, store.detail(o.productId!!)!!.dietVerification)
     }
 }

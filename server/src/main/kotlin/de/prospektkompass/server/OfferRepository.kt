@@ -1,6 +1,9 @@
 package de.prospektkompass.server
 
 import de.prospektkompass.server.providers.OfferProvider
+import de.prospektkompass.shared.Classification
+import de.prospektkompass.shared.Corroboration
+import de.prospektkompass.shared.Diet
 import de.prospektkompass.shared.DietClassifier
 import de.prospektkompass.shared.Ean
 import de.prospektkompass.shared.IngredientEvidence
@@ -59,7 +62,7 @@ class OfferRepository(
         for (p in providers) {
             try {
                 val raw = p.fetch()
-                fresh += raw.filter { it.validTo >= today }.map(::classify).map { store?.ingest(it) ?: it }
+                fresh += raw.filter { it.validTo >= today }.map(::classify).map { (o, corr) -> store?.ingest(o, corr) ?: o }
                 log.info("Provider {}: {} Angebote", p.name, raw.size)
             } catch (e: Exception) {
                 // Ein kaputter Provider soll die anderen nicht mitreißen; alte Daten dieses Providers bleiben.
@@ -103,12 +106,23 @@ class OfferRepository(
         }
     }
 
-    private fun classify(r: RawOffer): Offer {
+    private fun classify(r: RawOffer): Pair<Offer, Corroboration.Outcome?> {
         // Exakte Zuordnung per Barcode (falls die Quelle einen liefert und er gültig ist) – verlässlicher als jede Titelsuche
         val ean = Ean.normalize(r.ean)
         val hit = ean?.let { catalog?.byEan(it) }
         var c = DietClassifier.classify(r.title, r.description, r.brand, r.category)
-        if (hit != null) c = IngredientEvidence.refine(c, IngredientEvidence.verdictFromOffTags(hit.analysisTags), hit.ingredientsCompleted)
+        var corr: Corroboration.Outcome? = null
+        if (hit != null) {
+            val verdict = IngredientEvidence.verdictFromOffTags(hit.analysisTags)
+            c = IngredientEvidence.refine(c, verdict, hit.ingredientsCompleted)
+            // Gegenprüfung mit Siegel-Angaben: bestätigt oder widerspricht
+            corr = Corroboration.check(hit.labels, verdict, hit.ingredientsCompleted)
+            when (corr.result) {
+                Corroboration.Result.CONFIRMED_VEGAN -> c = Classification(Diet.VEGAN, 0.97, corr.explanation)
+                Corroboration.Result.CONFLICT -> c = Classification(Diet.UNKNOWN, 0.5, corr.explanation)
+                Corroboration.Result.NONE -> {}
+            }
+        }
         return Offer(
             id = r.id, retailer = r.retailer, title = r.title, description = r.description, brand = r.brand,
             priceCents = r.priceCents, originalPriceCents = r.originalPriceCents, unit = r.unit,
@@ -120,6 +134,6 @@ class OfferRepository(
             ingredients = hit?.ingredients?.takeIf { it.isNotBlank() },
             ingredientsReliable = hit?.ingredientsCompleted ?: false,
             dataSource = if (hit != null) "Open Food Facts" else null,
-        )
+        ) to corr
     }
 }

@@ -59,14 +59,28 @@ fun main() {
     val repo = OfferRepository(providers, resolver, local, store, imageDelayMs = if (local != null) 0 else 7_000)
     runBlocking { repo.start() }
 
-    // KI-Prüfung nur, wenn Zugangsdaten vorhanden sind (ANTHROPIC_API_KEY oder `ant auth login`) und nicht abgeschaltet
-    val verification = if (System.getenv("VERIFY") == "off") null else runCatching {
-        val perHour = (System.getenv("VERIFY_PER_HOUR")?.toIntOrNull() ?: 20).coerceAtLeast(1)
-        VerificationService(store, ClaudeProductVerifier(), EvidenceChecker(SafePageFetcher()), repo::reapplyStore, intervalMs = 3_600_000L / perHour)
-    }.onFailure { println("KI-Prüfung deaktiviert: ${it.message}") }.getOrNull()
-    verification?.start()?.also { println("KI-Prüfung aktiv (Modell ${System.getenv("VERIFY_MODEL") ?: "claude-opus-5-5"}, ${System.getenv("VERIFY_PER_HOUR") ?: 20}/h)") }
+    // KI-Prüfung über einen OpenAI-kompatiblen Endpunkt (z. B. DeepSeek) – nur wenn vollständig konfiguriert
+    val verification = if (System.getenv("VERIFY") == "off") null else buildVerification(store, repo)
+    verification?.start()
 
     embeddedServer(Netty, port = config.port) { module(config, repo, db, store) }.start(wait = true)
+}
+
+/** Liest VERIFY_BASE_URL/VERIFY_API_KEY/VERIFY_MODEL (Fallback OPENAI_BASE_URL/OPENAI_API_KEY) und eine Websuche (SEARXNG_URL oder BRAVE_API_KEY). */
+fun buildVerification(store: ProductStore, repo: OfferRepository): VerificationService? {
+    fun env(vararg n: String) = n.firstNotNullOfOrNull { System.getenv(it)?.takeIf { v -> v.isNotBlank() } }
+    val baseUrl = env("VERIFY_BASE_URL", "OPENAI_BASE_URL"); val key = env("VERIFY_API_KEY", "OPENAI_API_KEY"); val model = env("VERIFY_MODEL")
+    val search = WebSearchProvider.fromEnv()
+    val missing = listOfNotNull(
+        "VERIFY_BASE_URL".takeIf { baseUrl == null }, "VERIFY_API_KEY".takeIf { key == null }, "VERIFY_MODEL".takeIf { model == null },
+        "SEARXNG_URL oder BRAVE_API_KEY".takeIf { search == null },
+    )
+    if (missing.isNotEmpty()) { println("KI-Prüfung aus (es fehlt: ${missing.joinToString(", ")})"); return null }
+    val perHour = (env("VERIFY_PER_HOUR")?.toIntOrNull() ?: 20).coerceAtLeast(1)
+    val fetcher = CachingPageFetcher(SafePageFetcher())
+    val verifier = OpenAiCompatibleVerifier(baseUrl!!, key!!, model!!, search!!, fetcher, vision = env("VERIFY_VISION") == "on")
+    println("KI-Prüfung aktiv: $model @ $baseUrl, Suche: ${search.name}, $perHour/h")
+    return VerificationService(store, verifier, EvidenceChecker(fetcher), repo::reapplyStore, intervalMs = 3_600_000L / perHour)
 }
 
 fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, store: ProductStore? = null) {

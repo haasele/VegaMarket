@@ -121,6 +121,8 @@ data class ProductDetail(
     val dietConfidence: Double,
     val dietReason: String,
     val dietVerification: Verification = Verification.UNVERIFIED,
+    /** Wer/was die Einstufung bestätigt hat, z. B. "Vegan-Siegel + Zutatenanalyse" oder der Modellname. */
+    val dietVerifiedBy: String? = null,
     val verification: ProductVerificationInfo? = null,
     val priceHistory: List<PricePoint> = emptyList(),
 )

@@ -503,6 +503,7 @@ private fun ProductDataSection(model: AppModel, o: Offer) {
         VerifyChip("Zutaten", d.ingredientsVerification)
         VerifyChip("Foto", d.images.firstOrNull { it.url == o.imageUrl }?.verification ?: Verification.UNVERIFIED)
     }
+    d.dietVerifiedBy?.let { Text("Einstufung bestätigt durch: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     d.verification?.let { v ->
         Text(v.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         v.evidence.take(4).forEach { e ->

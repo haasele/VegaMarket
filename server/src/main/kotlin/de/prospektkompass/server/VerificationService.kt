@@ -60,19 +60,16 @@ class VerificationService(
             )
             val summary = (if (ai.productIdentified) ai.dietReasoning else "Produkt nicht eindeutig gefunden") +
                 " [Belege geprüft: ${ev.dietQuotesFound}/${claims.size}]"
-            store.applyOutcome(p.id, verifier.model, outcome, summary, checker.toInfo(results))
+            val newlyVerified = outcome.dietVerification == Verification.VERIFIED && d.dietVerification != Verification.VERIFIED
+            store.applyOutcome(p.id, verifier.model, outcome, summary, checker.toInfo(results), if (newlyVerified) "KI-Prüfung (${verifier.model}) mit Quellenbeleg" else null)
             store.logRun(p.id, verifier.model, "OK", summary, raw)
             log.info("Produkt {} ({}): Diät {} → {} ({}), Belege {}/{}", p.id, p.name, d.diet, outcome.diet, outcome.dietVerification, ev.dietQuotesFound, claims.size)
             onUpdated()
             true
-        } catch (e: com.anthropic.errors.UnauthorizedException) {
+        } catch (e: VerifierAuthException) {
             // Ohne gültige Zugangsdaten bringt jeder weitere Versuch nichts: Dienst anhalten statt Protokoll zu füllen
             stopped = true
-            log.error("KI-Prüfung gestoppt: keine gültigen Zugangsdaten (ANTHROPIC_API_KEY setzen oder `ant auth login`).")
-            false
-        } catch (e: com.anthropic.errors.PermissionDeniedException) {
-            stopped = true
-            log.error("KI-Prüfung gestoppt: Zugriff verweigert ({}).", e.message)
+            log.error("KI-Prüfung gestoppt: {}", e.message)
             false
         } catch (e: VerifierRefusedException) {
             store.logRun(p.id, verifier.model, "REFUSED", e.message, null); retryAfter[p.id] = Instant.now().plusSeconds(86400); false

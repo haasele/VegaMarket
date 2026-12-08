@@ -22,6 +22,8 @@ class CatalogProduct(
     val ingredients: String,
     /** OFF-Status "ingredients-completed": Zutatenliste von der Community als vollständig geprüft */
     val ingredientsCompleted: Boolean,
+    /** OFF labels_tags (Siegel/Angaben), kommagetrennt */
+    val labels: String = "",
 )
 
 /** Zugriff auf Produktdaten per Barcode. */
@@ -44,7 +46,7 @@ class OffCatalog(path: String) : AutoCloseable, ProductCatalog {
                 it.execute("DROP TABLE IF EXISTS products_fts"); it.execute("DROP TABLE IF EXISTS products")
                 it.execute("PRAGMA user_version=$SCHEMA_VERSION")
             }
-            it.execute("CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, brands TEXT, image_url TEXT, analysis TEXT, ingredients TEXT, completed INTEGER)")
+            it.execute("CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, brands TEXT, image_url TEXT, analysis TEXT, ingredients TEXT, completed INTEGER, labels TEXT)")
             it.execute("CREATE VIRTUAL TABLE IF NOT EXISTS products_fts USING fts5(name, brands, content='products', content_rowid='id', tokenize='unicode61 remove_diacritics 2')")
         }
     }
@@ -52,6 +54,7 @@ class OffCatalog(path: String) : AutoCloseable, ProductCatalog {
     private fun row(rs: java.sql.ResultSet) = CatalogProduct(
         rs.getString("code"), rs.getString("name"), rs.getString("brands"), rs.getString("image_url"),
         rs.getString("analysis"), rs.getString("ingredients"), rs.getInt("completed") == 1,
+        rs.getString("labels").orEmpty(),
     )
 
     @Synchronized
@@ -81,11 +84,11 @@ class OffCatalog(path: String) : AutoCloseable, ProductCatalog {
         fun col(n: String) = header.indexOf(n).also { require(it >= 0) { "Spalte $n fehlt in der CSV" } }
         val iCode = col("code"); val iName = col("product_name"); val iBrands = col("brands")
         val iCountries = col("countries_tags"); val iImg = col("image_small_url"); val iAna = col("ingredients_analysis_tags")
-        val iIng = col("ingredients_text"); val iStates = col("states_tags")
-        val max = maxOf(iCode, iName, iBrands, iCountries, iImg, iAna, iIng, iStates)
+        val iIng = col("ingredients_text"); val iStates = col("states_tags"); val iLabels = col("labels_tags")
+        val max = maxOf(iCode, iName, iBrands, iCountries, iImg, iAna, iIng, iStates, iLabels)
 
         conn.autoCommit = false
-        val st = conn.prepareStatement("INSERT OR REPLACE INTO products(code,name,brands,image_url,analysis,ingredients,completed) VALUES (?,?,?,?,?,?,?)")
+        val st = conn.prepareStatement("INSERT OR REPLACE INTO products(code,name,brands,image_url,analysis,ingredients,completed,labels) VALUES (?,?,?,?,?,?,?,?)")
         var read = 0L; var kept = 0L
         reader.lineSequence().forEach { line ->
             read++
@@ -98,6 +101,7 @@ class OffCatalog(path: String) : AutoCloseable, ProductCatalog {
                     st.setString(5, f[iAna])
                     st.setString(6, f[iIng].take(4000))
                     st.setInt(7, if ("en:ingredients-completed" in f[iStates].split(',') && f[iIng].isNotBlank()) 1 else 0)
+                    st.setString(8, f[iLabels])
                     st.addBatch(); kept++
                     if (kept % 5000 == 0L) { st.executeBatch(); conn.commit() }
                 }
@@ -113,7 +117,7 @@ class OffCatalog(path: String) : AutoCloseable, ProductCatalog {
 
     override fun close() = conn.close()
 
-    companion object { const val SCHEMA_VERSION = 2 }
+    companion object { const val SCHEMA_VERSION = 3 }
 }
 
 /** Befehlszeile: `importOff [Quelle=URL|Datei] [DB-Datei]` – lädt/aktualisiert den lokalen Katalog. */

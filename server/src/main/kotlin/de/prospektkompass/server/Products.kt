@@ -23,6 +23,7 @@ object ProductTable : Table("product") {
     val dietConfidence = double("diet_confidence")
     val dietReason = text("diet_reason")
     val dietVerification = varchar("diet_verification", 16).default(Verification.UNVERIFIED.name)
+    val dietVerifiedBy = varchar("diet_verified_by", 96).nullable()
 
     val ingredients = text("ingredients").nullable()
     val ingredientsSource = varchar("ingredients_source", 64).nullable()
@@ -107,7 +108,7 @@ class ProductStore {
      * und liefert das Angebot zurück, angereichert um den aktuellen Prüfstatus. Geprüfte Daten werden nie von
      * ungeprüften überschrieben; abgelehnte Fotos werden nicht mehr ausgeliefert.
      */
-    fun ingest(o: Offer): Offer = transaction {
+    fun ingest(o: Offer, corroboration: Corroboration.Outcome? = null): Offer = transaction {
         val ean = o.ean
         val aliasKey = norm(listOfNotNull(o.brand, o.title).joinToString(" "))
         val existing: Long? =
@@ -136,6 +137,17 @@ class ProductStore {
             ProductTable.update({ ProductTable.id eq pid }) {
                 it[diet] = o.diet.name; it[dietConfidence] = o.confidence; it[dietReason] = o.reason; it[updatedAt] = now()
             }
+        }
+        // Gegenprüfung ohne KI (Siegel + Zutatenanalyse): nur auf bisher ungeprüfte Einstufungen anwenden
+        if (Verification.valueOf(row[ProductTable.dietVerification]) == Verification.UNVERIFIED && corroboration != null) {
+            when (corroboration.result) {
+                Corroboration.Result.CONFIRMED_VEGAN -> ProductTable.update({ ProductTable.id eq pid }) {
+                    it[dietVerification] = Verification.VERIFIED.name; it[dietVerifiedBy] = "Vegan-Siegel + Zutatenanalyse"
+                }
+                Corroboration.Result.CONFLICT -> ProductTable.update({ ProductTable.id eq pid }) { it[dietVerification] = Verification.DISPUTED.name }
+                Corroboration.Result.NONE -> {}
+            }
+            row = ProductTable.selectAll().where { ProductTable.id eq pid }.single()
         }
         if (o.ingredients != null && Verification.valueOf(row[ProductTable.ingredientsVerification]) == Verification.UNVERIFIED) {
             ProductTable.update({ ProductTable.id eq pid }) { it[ingredients] = o.ingredients; it[ingredientsSource] = o.dataSource }
@@ -199,11 +211,12 @@ class ProductStore {
     }
 
     /** Schreibt das Ergebnis einer Prüfung (bereits durch [VerificationPolicy] entschieden) in die Datenbank. */
-    fun applyOutcome(productId: Long, model: String, o: VerificationPolicy.Outcome, summary: String, evidence: List<EvidenceInfo>) = transaction {
+    fun applyOutcome(productId: Long, model: String, o: VerificationPolicy.Outcome, summary: String, evidence: List<EvidenceInfo>, verifiedBy: String? = null) = transaction {
         ProductTable.update({ ProductTable.id eq productId }) {
             it[diet] = o.diet.name; it[dietConfidence] = o.confidence
             if (o.reason.isNotBlank()) it[dietReason] = o.reason
             it[dietVerification] = o.dietVerification.name
+            if (o.dietVerification != Verification.VERIFIED) it[dietVerifiedBy] = null else verifiedBy?.let { v -> it[dietVerifiedBy] = v }
             o.ingredients?.let { t -> it[ingredients] = t; it[ingredientsSource] = "KI-Prüfung (belegt)" }
             it[ingredientsVerification] = o.ingredientsVerification.name
             it[lastVerifiedAt] = now(); it[verificationModel] = model; it[verificationSummary] = summary.take(4000)
@@ -230,6 +243,7 @@ class ProductStore {
             ingredients = r[ProductTable.ingredients], ingredientsVerification = Verification.valueOf(r[ProductTable.ingredientsVerification]),
             diet = Diet.valueOf(r[ProductTable.diet]), dietConfidence = r[ProductTable.dietConfidence], dietReason = r[ProductTable.dietReason],
             dietVerification = Verification.valueOf(r[ProductTable.dietVerification]),
+            dietVerifiedBy = r[ProductTable.dietVerifiedBy],
             verification = r[ProductTable.lastVerifiedAt]?.let { at ->
                 ProductVerificationInfo(
                     at, r[ProductTable.verificationModel].orEmpty(), r[ProductTable.verificationSummary].orEmpty(),

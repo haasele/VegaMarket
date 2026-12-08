@@ -39,19 +39,33 @@ ergeben "unklar", nie "vegan". Grenzen: Open Food Facts ist Community-gepflegt (
 Produkte haben dort eine Zutatenliste; viele Listen sind englisch oder lückenhaft. Herstellerverifizierte Daten gibt es nur
 über GS1/GDSN-Datenpools (kostenpflichtig, B2B) – nicht eingebunden.
 
-## Produktdatenbank und KI-Prüfung
+## Produktdatenbank und Gegenprüfung
 Jedes Angebot wird in einer eigenen Produktdatenbank (SQLite, Tabellen `product`, `product_name`, `product_image`, `product_price`,
 `verification_run`) zusammengeführt: EAN bzw. normalisierter Name → ein Produkt; ähnliche Namen werden als Aliase gesammelt,
 Preise je Händler/Woche als Historie, Foto/Zutaten/Einstufung mit Prüfstatus (`UNVERIFIED | VERIFIED | DISPUTED | REJECTED`).
 `GET /api/products/{id}` liefert alles inkl. Belegen und Preisverlauf.
 
-Eine KI (Claude + Websuche, `ClaudeProductVerifier`) prüft Produkte im Hintergrund (Standard 20/Stunde, `VERIFY_PER_HOUR`):
-Hersteller-/Händlerseiten, Zutatenliste, Foto (Bildvergleich). Die Aussagen der KI gelten erst als geprüft, wenn ihre
-wörtlichen Zitate **automatisch auf den genannten Seiten wiedergefunden** werden (`EvidenceChecker`, nur https, kein SSRF).
+**Stufe 1 – Gegenprüfung ohne KI (kostenlos, offline):** Der Katalog enthält die Siegel-Angaben (`labels_tags`). "Vegan" gilt als
+gegengeprüft, wenn ein unabhängiges **Vegan-Siegel** (V-Label/EVU, Vegan Society/Veganblume, EVE, Vegan-Society-Logo …) UND die
+Analyse der als vollständig markierten Zutatenliste übereinstimmen (ca. 7.700 Produkte im deutschen Katalog). Die bloße
+Herstellerangabe "vegan" zählt nicht als Beleg; widerspricht ein Siegel/eine Angabe den Zutaten, wird das Produkt "unklar".
+Eigene Vegan-Datenbanken mit offener API gibt es kaum (V-Label/Veganblume: keine öffentliche Produkt-API; Barnivore: nur Alkohol,
+keine offizielle API) – deshalb dienen die Siegel-Angaben aus Open Food Facts als Quelle.
+
+**Stufe 2 – KI-Prüfung für den Rest (OpenAI-kompatibel):** Ein Modell mit Tool-Calling (z. B. DeepSeek) prüft Produkte im
+Hintergrund. Websuche und Seitenabruf führt der Server als Werkzeuge selbst aus (`web_search`, `fetch_page`). Aussagen gelten erst
+als geprüft, wenn die wörtlichen Zitate **automatisch auf den Seiten wiedergefunden** werden (`EvidenceChecker`, nur https, kein SSRF).
 `VerificationPolicy` entscheidet deterministisch: Widerspruch ohne Beleg → "unklar" (nie vegan); Lockerung nur mit Beleg und
 Sicherheit ≥ 0,9; geprüfte Daten werden nie von ungeprüften überschrieben. Jeder Lauf wird protokolliert.
-Voraussetzung: `ANTHROPIC_API_KEY` (oder `ant auth login`); `VERIFY=off` schaltet ab, `VERIFY_MODEL` wählt das Modell.
-**Kosten:** je Produkt ein Modellaufruf mit Websuche – bei 20/h sind das 480 Produkte/Tag; Rate vorher bewusst wählen.
+
+```bash
+export VERIFY_BASE_URL=https://api.deepseek.com   # jeder OpenAI-kompatible Endpunkt (…/chat/completions wird angehängt)
+export VERIFY_API_KEY=sk-...                       # alternativ OPENAI_API_KEY / OPENAI_BASE_URL
+export VERIFY_MODEL=<Modellname laut Anbieter>     # muss Function/Tool-Calling können
+export SEARXNG_URL=http://localhost:8888           # eigene SearXNG-Instanz (JSON-Format aktivieren) – oder BRAVE_API_KEY=...
+export VERIFY_PER_HOUR=60                          # Standard 20; VERIFY_VISION=on schickt das Foto mit (nur Vision-Modelle); VERIFY=off schaltet ab
+```
+Ohne vollständige Konfiguration läuft die KI-Stufe nicht (der Server meldet beim Start, was fehlt).
 
 ## Die Modi
 | Modus | Zeigt | Besonderheit |
