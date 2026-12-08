@@ -31,3 +31,16 @@ dependencies {
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(kotlin("test"))
 }
+
+// Lokalen Open-Food-Facts-Katalog anlegen/aktualisieren:
+//   gradle :server:importOff [-PoffSource=<URL|Datei>] [-PoffDb=off-catalog.db]
+tasks.register<JavaExec>("importOff") {
+    group = "application"
+    description = "Importiert deutsche Produkte aus dem Open-Food-Facts-Dump in eine lokale SQLite-Datenbank"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("de.prospektkompass.server.OffCatalogKt")
+    args(
+        (findProperty("offSource") as String?) ?: "",
+        (findProperty("offDb") as String?) ?: "off-catalog.db",
+    )
+}

@@ -19,6 +19,15 @@ gradle wrapper                         # einmalig, erzeugt ./gradlew
 ```
 Umgebungsvariablen Server: `PORT`, `DB_URL`, `JWT_SECRET` (in Produktion zwingend setzen), `CORS_ORIGINS`.
 
+## Produktfotos (lokaler Open-Food-Facts-Katalog)
+```bash
+gradle :server:importOff                 # lädt den OFF-Dump (~1,5 GB), behält deutsche Produkte mit Foto -> off-catalog.db (~60 MB)
+OFF_DB=off-catalog.db gradle :server:run # Server nutzt den lokalen Katalog (offline, kein Rate-Limit)
+```
+Ohne Katalog fällt der Server auf die Online-API von Open Food Facts zurück (langsam, gedrosselt, gelegentlich gesperrt);
+`IMAGE_LOOKUP=off` schaltet die Bildsuche ab. Daten: Open Food Facts (ODbL), Fotos CC-BY-SA – die App nennt die Quelle.
+Regelmäßig neu importieren (z. B. wöchentlich per Cron). Fotos werden weiterhin von images.openfoodfacts.org geladen.
+
 ## Die Modi
 | Modus | Zeigt | Besonderheit |
 |---|---|---|

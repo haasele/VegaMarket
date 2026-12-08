@@ -46,8 +46,15 @@ fun main() {
     }
     val providers: List<OfferProvider> = listOf(DemoProvider()) // TODO: echte Provider hier eintragen
     // Produktfotos von Open Food Facts; mit IMAGE_LOOKUP=off abschaltbar
-    val resolver = if (System.getenv("IMAGE_LOOKUP") == "off") null else OpenFoodFactsImageResolver()
-    val repo = OfferRepository(providers, resolver)
+    // Bevorzugt der lokale Katalog (OFF_DB, per `gradle :server:importOff` erzeugt): offline, ohne Rate-Limit.
+    val catalogFile = java.io.File(System.getenv("OFF_DB") ?: "off-catalog.db")
+    val local = catalogFile.takeIf { it.exists() }?.let { OffCatalog(it.path) }?.takeIf { it.count() > 0 }
+    val resolver: ImageResolver? = when {
+        System.getenv("IMAGE_LOOKUP") == "off" -> null
+        local != null -> LocalImageResolver(local).also { println("Bildsuche: lokaler Katalog (${local.count()} Produkte)") }
+        else -> OpenFoodFactsImageResolver().also { println("Bildsuche: Online-API (lokalen Katalog mit :server:importOff anlegen)") }
+    }
+    val repo = OfferRepository(providers, resolver, imageDelayMs = if (local != null) 0 else 7_000)
     runBlocking { repo.start() }
     embeddedServer(Netty, port = config.port) { module(config, repo, Db(config.dbUrl)) }.start(wait = true)
 }

@@ -79,7 +79,7 @@ class OpenFoodFactsImageResolver(
             val all = name + brands
             fun covered(w: String) = all.any { it.startsWith(w) || w.startsWith(it) && it.length >= 4 }
             // Produktname darf nicht viel länger sein als der Titel (sonst z. B. "Bananen-Chips" statt Bananen)
-            if (name.count { it !in STOP_N } > words.size + 1) continue
+            if (contentTokens(name).size > words.size + 1) continue
             if (words.all(::covered) && bw.all { b -> brands.any { it.startsWith(b) || b.startsWith(it) } }) return img
         }
         return null
@@ -89,6 +89,8 @@ class OpenFoodFactsImageResolver(
         private val STOP = setOf("bio", "mit", "und", "von", "der", "die", "das", "aus", "für", "mix", "set", "stück", "jung", "gerieben", "crunchy", "barista", "alternative")
 
         private val STOP_N = STOP.map { normalize(it) }.toSet()
+
+        fun contentTokens(t: List<String>) = t.filter { it !in STOP_N }
 
         fun tokens(s: String): List<String> = normalize(s).split(' ').filter { it.isNotBlank() }
 
