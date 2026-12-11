@@ -116,8 +116,21 @@ server/build/install/server/bin/server                                   # lausc
 ```
 Der Server startet im Produktionsmodus **nur** mit sicherem `JWT_SECRET` (≥ 32 Zeichen); `DEV_MODE=true` erlaubt lokale Entwicklung.
 Mit Docker: `deploy/` (Dockerfile, docker-compose mit Caddy, `.env.example`) – nicht getestet. Konfigurationsvariablen:
-`PORT, HOST, DB_URL, JWT_SECRET, ADMIN_EMAILS, ADMIN_INITIAL_PASSWORD, REPORT_THRESHOLD, CORS_ORIGINS, TRUST_PROXY, HSTS, WEB_DIR, DEV_MODE,
+`PORT, HOST, DB_URL, JWT_SECRET, ADMIN_EMAILS, ADMIN_INITIAL_PASSWORD, ADMIN_RESET_2FA, REPORT_THRESHOLD, CORS_ORIGINS, TRUST_PROXY, HSTS, WEB_DIR, DEV_MODE, PUBLIC_URL, SMTP_*, CACHE_URL, CACHE_PASSWORD, S3_*, MEDIA_PUBLIC_URL,
 OFF_DB, IMAGE_LOOKUP, VERIFY_*`. Plattformen: **Web** (fertig), **Desktop** (kompiliert), **Android** und **iOS**: siehe unten.
+
+## Anmeldung: 2FA, Passwort vergessen, Wiederherstellung
+
+- **2FA (TOTP)** kann jedes Konto in den Einstellungen einschalten (QR-Code oder Schlüssel in Aegis/2FAS/Google Authenticator/Bitwarden …). Bei der Einrichtung gibt es **10 Wiederherstellungsschlüssel** (einmalig sichtbar, je einmal gültig).
+- **Admin-Konten müssen 2FA haben:** Die Admin-API (und das Panel) funktioniert nur mit einer mit 2. Faktor bestätigten Anmeldung der letzten 12 Stunden. Beim ersten Login führt das Panel durch die Einrichtung.
+- **Normale Nutzer:** „Passwort vergessen?“ schickt einen Link (30 Minuten, einmalig) per E-Mail; dafür `SMTP_HOST`, `SMTP_FROM` (+ `SMTP_PORT`, `SMTP_SECURITY=starttls|ssl|none`, `SMTP_USER`, `SMTP_PASSWORD`) und `PUBLIC_URL` setzen. Ohne SMTP ist die Funktion aus. Die E-Mail allein umgeht eine eingeschaltete 2FA nicht.
+- **Admins** setzen ihr Passwort **nicht** per E-Mail zurück, sondern im Panel mit „Wiederherstellungsschlüssel nutzen“ (je Schlüssel einmal; danach mit Passwort + Code oder einem weiteren Schlüssel anmelden). Auch ein verlorenes Gerät lässt sich mit einem Schlüssel überbrücken.
+- **Notfall (alle Schlüssel weg):** Wer den Server betreibt, startet ihn einmal mit `ADMIN_RESET_2FA=admin@…`, meldet sich an, richtet 2FA neu ein und entfernt die Variable.
+- Das TOTP-Geheimnis liegt verschlüsselt in der Datenbank; der Schlüssel wird aus `JWT_SECRET` abgeleitet – **`JWT_SECRET` zu ändern macht alle 2FA-Einrichtungen unbrauchbar**.
+
+## Zentraler Bildspeicher (MinIO/S3)
+
+Mit `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` und `MEDIA_PUBLIC_URL` kopiert der Server jedes Produktfoto **einmal** (gedrosselt, SSRF-geschützt, nur echte Rasterbilder bis 5 MB) von der Quelle in den eigenen Speicher und liefert Nutzern **nur noch die Adresse dieses Speichers** aus – Open Food Facts wird weder von den Nutzern noch mehrfach angefragt. Noch nicht kopierte Fotos erscheinen erst nach dem Spiegeln (Sekunden bis Minuten). Admin-Uploads landen ebenfalls dort. Im `deploy/`-Stack liefert Caddy `/files/…` direkt aus MinIO (nur Lesen). Jeder S3-kompatible Speicher funktioniert (der Client ist ein eigener, gegen die AWS-Testwerte geprüfter SigV4-Client).
 
 ## Android
 Android wird automatisch mitgebaut, sobald ein Android-SDK gefunden wird (`ANDROID_HOME`/`ANDROID_SDK_ROOT` oder `sdk.dir` in `local.properties`);

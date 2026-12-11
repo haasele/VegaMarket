@@ -53,3 +53,5 @@ actual fun saveTextFile(name: String, text: String): String? = runCatching {
     AndroidAppContext.context.startActivity(android.content.Intent.createChooser(send, name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     name
 }.getOrNull()
+
+actual fun initialResetToken(): String? = null

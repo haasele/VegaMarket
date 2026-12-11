@@ -70,6 +70,7 @@ fun App() = CozyTheme {
             transitionSpec = { fadeIn(fadeInSpec) togetherWith fadeOut(fadeOutSpec) },
         ) { done -> if (!done) WelcomeTour(model) else MainApp(model) }
         if (model.showLogin) LoginDialog(model)
+        if (model.showReset) ResetPasswordDialog(model) { model.showReset = false }
     }
 }
 

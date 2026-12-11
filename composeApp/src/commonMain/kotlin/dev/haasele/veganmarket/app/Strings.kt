@@ -192,9 +192,53 @@ interface S {
     fun storesCount(n: Int): String
     fun exportSavedTo(where: String): String
     fun listTotal(cents: Int): String
+    val mfaTitle: String
+    val mfaIntro: String
+    val mfaCodeLabel: String
+    val mfaVerify: String
+    val mfaBack: String
+    val forgotLink: String
+    val forgotTitle: String
+    val forgotIntro: String
+    val forgotSend: String
+    val forgotSent: String
+    val haveCode: String
+    val resetTitle: String
+    val resetCodeLabel: String
+    val resetNewPassword: String
+    val resetDo: String
+    val resetDone: String
+    val settingsSecurity: String
+    val twoFactorTitle: String
+    val twoFactorOffText: String
+    val twoFactorRequiredAdmin: String
+    val twoFactorEnable: String
+    val twoFactorDisable: String
+    val twoFactorNewKeys: String
+    val setupScan: String
+    val setupKey: String
+    val setupCode: String
+    val setupActivate: String
+    val recoveryTitle: String
+    val recoveryText: String
+    val recoveryCopy: String
+    val recoveryCopied: String
+    val recoveryDone: String
+    val disableTitle: String
+    val disableText: String
+    val newKeysTitle: String
+    val newKeysText: String
+    fun twoFactorOnText(left: Int): String
 }
 
 private fun errorCommon(e: UiError, de: Boolean): String? = when (e.code) {
+    "invalid_code" -> if (de) "Code falsch" else "Wrong code"
+    "invalid_reset_token" -> if (de) "Dieser Link oder Code ist ungültig oder abgelaufen" else "This link or code is invalid or has expired"
+    "reset_unavailable" -> if (de) "Zurücksetzen per E-Mail ist auf diesem Server nicht eingerichtet" else "Password reset by email is not set up on this server"
+    "invalid_mfa_token" -> if (de) "Bitte noch einmal mit Passwort anmelden" else "Please sign in again with your password"
+    "mfa_already_enabled" -> if (de) "2FA ist schon eingeschaltet" else "2FA is already on"
+    "mfa_setup_missing" -> if (de) "Bitte die Einrichtung neu starten" else "Please start the setup again"
+    "mfa_required_for_admin" -> if (de) "Für Administratoren lässt sich 2FA nicht ausschalten" else "2FA cannot be turned off for administrators"
     "transfer_not_found" -> if (de) "Code ungültig oder abgelaufen" else "Code invalid or expired"
     "invalid_list" -> if (de) "Diese Liste kann nicht übertragen werden (leer oder zu groß)" else "This list can't be sent (empty or too large)"
     "invalid_email" -> if (de) "Ungültige E-Mail-Adresse" else "Invalid email address"
@@ -393,6 +437,43 @@ object EnglishStrings : S {
     override fun storesCount(n: Int) = if (n == 0) "Stores" else "Stores · $n"
     override fun exportSavedTo(where: String) = "Saved: $where"
     override fun listTotal(cents: Int) = "approx. ${money(cents)}"
+    override val mfaTitle = "Two-step verification"
+    override val mfaIntro = "Enter the 6-digit code from your authenticator app – or one of your recovery keys."
+    override val mfaCodeLabel = "Code or recovery key"
+    override val mfaVerify = "Verify"
+    override val mfaBack = "Back"
+    override val forgotLink = "Forgot password?"
+    override val forgotTitle = "Reset your password"
+    override val forgotIntro = "Enter your email address. If there is an account, we send a link and a code (valid for 30 minutes)."
+    override val forgotSend = "Send link"
+    override val forgotSent = "If this address has an account, an email is on its way."
+    override val haveCode = "I have a code"
+    override val resetTitle = "Choose a new password"
+    override val resetCodeLabel = "Code from the email"
+    override val resetNewPassword = "New password"
+    override val resetDo = "Set password"
+    override val resetDone = "Password changed. You can sign in now."
+    override val settingsSecurity = "Security"
+    override val twoFactorTitle = "Two-step verification (2FA)"
+    override val twoFactorOffText = "Adds a code from an authenticator app to your sign-in."
+    override val twoFactorRequiredAdmin = "Required for administrator accounts."
+    override val twoFactorEnable = "Turn on"
+    override val twoFactorDisable = "Turn off"
+    override val twoFactorNewKeys = "New recovery keys"
+    override val setupScan = "Scan this QR code with an authenticator app (Aegis, 2FAS, Google Authenticator, Bitwarden …) or enter the key by hand."
+    override val setupKey = "Setup key"
+    override val setupCode = "6-digit code"
+    override val setupActivate = "Activate"
+    override val recoveryTitle = "Your recovery keys"
+    override val recoveryText = "Each key works once – use one if you lose your device. They are shown only now, so store them safely (password manager, printout)."
+    override val recoveryCopy = "Copy all"
+    override val recoveryCopied = "Copied"
+    override val recoveryDone = "I stored them safely"
+    override val disableTitle = "Turn off 2FA?"
+    override val disableText = "Enter your password and a current code or recovery key."
+    override val newKeysTitle = "Generate new recovery keys"
+    override val newKeysText = "This replaces all existing keys. Enter your password and a current code."
+    override fun twoFactorOnText(left: Int) = "On · $left recovery keys left"
     override val changePassword = "Change password"
     override val password = "Password"
     override val currentPassword = "Current password"
@@ -578,6 +659,43 @@ object GermanStrings : S {
     override fun storesCount(n: Int) = if (n == 0) "Händler" else "Händler · $n"
     override fun exportSavedTo(where: String) = "Gespeichert: $where"
     override fun listTotal(cents: Int) = "ca. ${money(cents)}"
+    override val mfaTitle = "Zwei-Schritt-Anmeldung"
+    override val mfaIntro = "Gib den 6-stelligen Code deiner Authenticator-App ein – oder einen deiner Wiederherstellungsschlüssel."
+    override val mfaCodeLabel = "Code oder Wiederherstellungsschlüssel"
+    override val mfaVerify = "Bestätigen"
+    override val mfaBack = "Zurück"
+    override val forgotLink = "Passwort vergessen?"
+    override val forgotTitle = "Passwort zurücksetzen"
+    override val forgotIntro = "Gib deine E-Mail-Adresse ein. Gibt es ein Konto, schicken wir einen Link und einen Code (30 Minuten gültig)."
+    override val forgotSend = "Link senden"
+    override val forgotSent = "Wenn es zu dieser Adresse ein Konto gibt, ist eine E-Mail unterwegs."
+    override val haveCode = "Ich habe einen Code"
+    override val resetTitle = "Neues Passwort wählen"
+    override val resetCodeLabel = "Code aus der E-Mail"
+    override val resetNewPassword = "Neues Passwort"
+    override val resetDo = "Passwort setzen"
+    override val resetDone = "Passwort geändert. Du kannst dich jetzt anmelden."
+    override val settingsSecurity = "Sicherheit"
+    override val twoFactorTitle = "Zwei-Schritt-Anmeldung (2FA)"
+    override val twoFactorOffText = "Fügt deiner Anmeldung einen Code aus einer Authenticator-App hinzu."
+    override val twoFactorRequiredAdmin = "Für Administrator-Konten Pflicht."
+    override val twoFactorEnable = "Einschalten"
+    override val twoFactorDisable = "Ausschalten"
+    override val twoFactorNewKeys = "Neue Wiederherstellungsschlüssel"
+    override val setupScan = "Scanne den QR-Code mit einer Authenticator-App (Aegis, 2FAS, Google Authenticator, Bitwarden …) oder gib den Schlüssel von Hand ein."
+    override val setupKey = "Einrichtungsschlüssel"
+    override val setupCode = "6-stelliger Code"
+    override val setupActivate = "Aktivieren"
+    override val recoveryTitle = "Deine Wiederherstellungsschlüssel"
+    override val recoveryText = "Jeder Schlüssel gilt einmal – nutze einen, wenn du dein Gerät verlierst. Sie werden nur jetzt angezeigt, bewahre sie sicher auf (Passwortmanager, Ausdruck)."
+    override val recoveryCopy = "Alle kopieren"
+    override val recoveryCopied = "Kopiert"
+    override val recoveryDone = "Ich habe sie sicher gespeichert"
+    override val disableTitle = "2FA ausschalten?"
+    override val disableText = "Gib dein Passwort und einen aktuellen Code oder Wiederherstellungsschlüssel ein."
+    override val newKeysTitle = "Neue Wiederherstellungsschlüssel erzeugen"
+    override val newKeysText = "Das ersetzt alle bisherigen Schlüssel. Gib dein Passwort und einen aktuellen Code ein."
+    override fun twoFactorOnText(left: Int) = "Aktiv · noch $left Wiederherstellungsschlüssel"
     override val changePassword = "Passwort ändern"
     override val password = "Passwort"
     override val currentPassword = "Aktuelles Passwort"

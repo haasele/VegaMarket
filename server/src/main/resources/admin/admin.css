@@ -174,3 +174,13 @@ table.compact input, table.compact select { padding: 6px 8px; border-radius: 10p
 .dropzone .ic { color: var(--primary); }
 .card.flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0% { box-shadow: 0 0 0 4px var(--primary); } 100% { box-shadow: 0 0 0 4px transparent; } }
+
+/* 2FA: Einrichtung, Schlüssel, Textknopf */
+.login.wide { max-width: 640px; }
+.linkbtn { display: inline-flex; gap: 6px; align-items: center; align-self: flex-start; border: 0; background: transparent; color: var(--primary); cursor: pointer; padding: 4px 0; font-size: 13px; text-decoration: underline; }
+.qrrow { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.qrrow svg { border-radius: 12px; border: 1px solid var(--outline); flex: none; }
+.secret { display: block; padding: 10px 12px; background: var(--surface2); border-radius: 10px; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; letter-spacing: .05em; }
+.keygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.keygrid code { padding: 10px 12px; text-align: center; background: var(--surface2); border-radius: 10px; font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
+.card.login { margin: 8vh auto; }

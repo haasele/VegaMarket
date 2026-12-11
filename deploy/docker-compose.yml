@@ -7,7 +7,7 @@ services:
     env_file: .env
     volumes: ["appdata:/data"]
     expose: ["8081"]            # nur intern; von außen ist nur Caddy erreichbar
-    depends_on: [cache]
+    depends_on: [cache, minio]
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: ["ALL"]
@@ -22,11 +22,39 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     ulimits: { memlock: -1 }
+  # Zentraler Bildspeicher (S3-kompatibel). Der Server lädt Produktfotos einmal von der Quelle (Open Food Facts) hierher;
+  # Nutzer laden sie danach nur noch von hier (über Caddy unter /files), nie von der Quelle.
+  # MinIO ist austauschbar: jeder S3-kompatible Speicher (Garage, SeaweedFS, RustFS, AWS S3 …) funktioniert, siehe S3_*-Variablen.
+  minio:
+    image: quay.io/minio/minio:latest   # für den Betrieb auf eine feste Version pinnen
+    restart: unless-stopped
+    command: ["server", "/data"]        # ohne Web-Konsole; nur im Compose-Netz erreichbar
+    environment: [MINIO_ROOT_USER, MINIO_ROOT_PASSWORD]
+    volumes: ["miniodata:/data"]
+    expose: ["9000"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+  # Einmalig beim Start: Bucket anlegen, schmalen Zugangsschlüssel für die Anwendung erzeugen, Ordner img öffentlich lesbar machen
+  minio-init:
+    image: quay.io/minio/mc:latest
+    depends_on: [minio]
+    restart: "no"
+    environment: [MINIO_ROOT_USER, MINIO_ROOT_PASSWORD, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done
+        mc mb -p "local/$$S3_BUCKET"
+        printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:ListBucket"],"Resource":["arn:aws:s3:::%s","arn:aws:s3:::%s/*"]}]}' "$$S3_BUCKET" "$$S3_BUCKET" > /tmp/policy.json
+        mc admin policy create local vm-images /tmp/policy.json || true
+        mc admin user add local "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" || true
+        mc admin policy attach local vm-images --user "$$S3_ACCESS_KEY" || true
+        mc anonymous set download "local/$$S3_BUCKET/img"
   caddy:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443"]
-    environment: [DOMAIN]
+    environment: [DOMAIN, S3_BUCKET, ADMIN_ALLOW]
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
     depends_on: [app]
-volumes: { appdata: {}, caddy_data: {}, caddy_config: {} }
+volumes: { appdata: {}, caddy_data: {}, caddy_config: {}, miniodata: {} }

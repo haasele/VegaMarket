@@ -109,3 +109,5 @@ actual fun saveToken(token: String?) {
 }
 
 actual fun saveTextFile(name: String, text: String): String? = null
+
+actual fun initialResetToken(): String? = null

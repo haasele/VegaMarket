@@ -52,11 +52,22 @@ class AppModel(private val scope: CoroutineScope) {
     var showLogin by mutableStateOf(false)
     var authError by mutableStateOf<UiError?>(null); private set
 
+    // ---- Zwei-Faktor-Anmeldung und Passwort vergessen
+    /** Nach korrektem Passwort bei einem Konto mit 2FA: Zwischen-Token, bis der Code eingegeben wurde. */
+    var mfaToken by mutableStateOf<String?>(null); private set
+    var passwordResetAvailable by mutableStateOf(false); private set
+    /** Dialog "Passwort zurücksetzen" (Code aus der E-Mail); [resetToken] ist vorbelegt, wenn der Link der Mail geöffnet wurde. */
+    var showReset by mutableStateOf(false)
+    var resetToken by mutableStateOf<String?>(initialResetToken()); private set
+    var twoFactor by mutableStateOf<TwoFactorStatus?>(null); private set
+
     private var loadJob: Job? = null
 
     init {
+        if (resetToken != null) { showReset = true; onboarded = true }  // Link aus der E-Mail: direkt zum Zurücksetzen
         scope.launch {
             if (token != null) restoreSession() else loadLocalSettings()
+            runCatching { passwordResetAvailable = api.authConfig().passwordReset }
             reload()
         }
     }
@@ -155,6 +166,7 @@ class AppModel(private val scope: CoroutineScope) {
             applySettings(s)
             loadUserData()
             email = api.profileEmail()
+            refreshTwoFactor()
         } catch (_: Exception) {
             // Token abgelaufen/ungültig -> als Gast weitermachen
             token = null; saveToken(null); loadLocalSettings()
@@ -177,18 +189,63 @@ class AppModel(private val scope: CoroutineScope) {
             authError = null
             try {
                 val r = if (register) api.register(email, password) else api.login(email, password)
-                token = r.token; saveToken(r.token)
-                this@AppModel.email = r.email
-                if (register) persistSettings() else applySettings(api.settings())
-                migrateGuestData()
-                loadUserData()
-                showLogin = false
-                reload()
+                if (r.mfaRequired) { mfaToken = r.mfaToken; return@launch } // zweiter Schritt: Code
+                completeLogin(r, register)
             } catch (e: Exception) {
                 authError = uiError(e)
             }
         }
     }
+
+    /** Zweiter Schritt der Anmeldung: Code aus der Authenticator-App oder Wiederherstellungsschlüssel. */
+    fun submitMfa(code: String) {
+        val t = mfaToken ?: return
+        scope.launch {
+            authError = null
+            try { completeLogin(api.mfa(t, code), false); mfaToken = null } catch (e: Exception) {
+                authError = uiError(e)
+                if (e is ApiException && e.code == "invalid_mfa_token") mfaToken = null // Zwischen-Token abgelaufen: wieder mit Passwort anfangen
+            }
+        }
+    }
+
+    fun cancelMfa() { mfaToken = null; authError = null }
+
+    private suspend fun completeLogin(r: AuthResponse, register: Boolean) {
+        token = r.token; saveToken(r.token)
+        email = r.email
+        if (register) persistSettings() else applySettings(api.settings())
+        migrateGuestData()
+        loadUserData()
+        showLogin = false
+        reload()
+        refreshTwoFactor()
+    }
+
+    // ---- Passwort vergessen (nur normale Nutzer; Admins nutzen Wiederherstellungsschlüssel im Admin-Panel)
+
+    suspend fun forgotPassword(email: String): UiError? = try { api.forgot(email.trim(), if (lang == Lang.DE) "de" else "en"); null } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { uiError(e) }
+
+    suspend fun resetPassword(code: String, password: String): UiError? = try { api.reset(code.trim(), password); resetToken = null; null } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { uiError(e) }
+
+    // ---- 2FA verwalten
+
+    suspend fun refreshTwoFactor() { twoFactor = if (loggedIn) runCatching { api.twoFactorStatus() }.getOrNull() else null }
+
+    suspend fun twoFactorSetup(): Pair<TwoFactorSetup?, UiError?> = try { api.twoFactorSetup() to null } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null to uiError(e) }
+
+    /** @return die Wiederherstellungsschlüssel (einmalig sichtbar) oder den Fehler */
+    suspend fun twoFactorEnable(code: String): Pair<List<String>?, UiError?> = try {
+        val r = api.twoFactorEnable(code); token = r.token; saveToken(r.token); refreshTwoFactor(); r.recoveryCodes to null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null to uiError(e) }
+
+    suspend fun twoFactorDisable(password: String, code: String): UiError? = try {
+        val r = api.twoFactorDisable(password, code); token = r.token; saveToken(r.token); refreshTwoFactor(); null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { uiError(e) }
+
+    suspend fun twoFactorNewRecovery(password: String, code: String): Pair<List<String>?, UiError?> = try {
+        val r = api.twoFactorRecovery(password, code); token = r.token; saveToken(r.token); refreshTwoFactor(); r.recoveryCodes to null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null to uiError(e) }
 
     /** @return null bei Erfolg, sonst der Fehler. */
     suspend fun changePassword(current: String, new: String): UiError? = try {
@@ -205,7 +262,7 @@ class AppModel(private val scope: CoroutineScope) {
 
     fun logout() {
         token = null; saveToken(null); email = null
-        favorites = emptySet(); shopping.clear()
+        favorites = emptySet(); shopping.clear(); twoFactor = null; mfaToken = null
         loadLocalSettings() // zurück zu den lokalen Gast-Einstellungen dieses Geräts
         reload()
     }

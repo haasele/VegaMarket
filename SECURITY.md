@@ -79,3 +79,22 @@ Geprüft und ohne Befund: Pfad-Traversal und Dotfiles (liefern nur die App-Start
 - **Datenschutz bei Produktfotos**: Die Apps laden Bilder direkt von Open Food Facts bzw. von Admin-gesetzten Adressen – deren Betreiber sehen die IP der Nutzer. Ein Bild-Proxy über den eigenen Server würde das schließen (und erlaubte `connect-src 'self'`).
 - **Cache bei Speicherdruck** (`--cache_mode`/`allkeys-lru`): Rate-Limit-Zähler können verdrängt werden. Bei hohem Risiko eine zweite, getrennte Instanz für Zähler verwenden. DragonflyDB ist source-available (BSL), Valkey BSD – für den eigenen Betrieb sind beide frei nutzbar.
 - **Nicht getestet**: `deploy/` (kein Docker/Caddy hier), Verhalten gegen echte DragonflyDB/Valkey-Server (getestet gegen Redis 7 – gleiches RESP-Protokoll, GETDEL und EVAL werden von beiden unterstützt), iOS, Android auf Gerät.
+
+
+## Dritte Runde: 2FA, Wiederherstellung, Passwort-Reset, zentraler Bildspeicher
+
+| # | Thema | Umsetzung / Entscheidung |
+|---|---|---|
+| 26 | Admin nur mit Passwort | Admin-API verlangt eine mit TOTP (oder Wiederherstellungsschlüssel) bestätigte Sitzung (`mfa`-Claim) der letzten 12 h; ohne eingerichtete 2FA gibt es nur die Einrichtung |
+| 27 | TOTP | RFC 6238 (getestet gegen die Testvektoren), Fenster ±1 Schritt, jeder Schritt nur einmal (atomar, auch bei gleichzeitigen Anfragen), Geheimnis AES-256-GCM verschlüsselt, Versuche je Konto/IP begrenzt (6 je 10 min) |
+| 28 | Wiederherstellungsschlüssel | 10 Stück à 50 Bit, nur als HMAC gespeichert, je einmal einlösbar, bei Einrichtung einmalig angezeigt; ersetzen den Code beim Login und setzen das Admin-Passwort zurück (5 Fehlversuche/h je IP und Adresse) |
+| 29 | Passwort zurücksetzen | nur normale Nutzer: 256-Bit-Token, nur der SHA-256 liegt in der Datenbank, 30 min, einmalig, ein offener Link je Konto; Antwort immer gleich und sofort (kein Konto-Raten, auch nicht über die Laufzeit: Versand läuft asynchron); Admin-Adressen erhalten nichts; beendet alle Sitzungen; **umgeht eine aktive 2FA nicht** |
+| 30 | E-Mail-Versand | SMTP mit Pflicht-STARTTLS und Zertifikatsprüfung; Empfänger/Betreff gegen Header-Einschleusen abgesichert (Test) |
+| 31 | Notfall ohne Schlüssel | `ADMIN_RESET_2FA` (nur wer den Server betreibt), wird laut protokolliert |
+| 32 | Bildspeicher | Quelle wird nur vom Server, nur einmal je Bild und gedrosselt abgefragt (SSRF-Schutz, https/443, öffentliche IPs, ≤ 5 MB, nur PNG/JPEG/GIF/WebP an den Dateianfangs-Bytes erkannt); Nutzer erhalten ausschließlich Adressen des eigenen Speichers; Zugangsschlüssel der Anwendung ist auf den Bucket beschränkt; öffentlich lesbar ist nur der Ordner `img`; Caddy erlaubt nur GET/HEAD und setzt `nosniff` |
+
+**Bewusste Grenzen:**
+- Der Reset-Link steht in einer URL (Abfrageparameter). Die App entfernt ihn sofort aus der Adresszeile, `Referrer-Policy: no-referrer` ist gesetzt; falls dein Reverse-Proxy Zugriffslogs mit Query-Strings schreibt, steht der (30 Minuten gültige, einmalige) Token dort.
+- Wer das E-Mail-Postfach **und** die Passwort-Reset-Funktion kontrolliert, übernimmt ein normales Konto ohne 2FA. Wer 2FA eingeschaltet hat, ist geschützt (der Reset ändert nur das Passwort).
+- `JWT_SECRET` ändern macht alle gespeicherten TOTP-Geheimnisse unlesbar (Nutzer müssten 2FA neu einrichten; Admins nutzen `ADMIN_RESET_2FA`).
+- Getestet: SigV4-Signatur gegen die veröffentlichten AWS-Beispiele und gegen einen signaturprüfenden S3-Server (moto mit IAM), SMTP gegen einen Test-Server. **Nicht getestet:** echtes MinIO (dessen Community-Binaries waren hier nicht erreichbar), echter Mailserver, `deploy/`-Stack, DragonflyDB/Valkey.

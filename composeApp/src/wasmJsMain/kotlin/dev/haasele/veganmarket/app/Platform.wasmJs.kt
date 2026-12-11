@@ -34,3 +34,9 @@ actual fun applyDocumentLanguage(code: String) { try { kotlinx.browser.document.
 private external fun jsDownload(name: String, text: String)
 
 actual fun saveTextFile(name: String, text: String): String? = try { jsDownload(name, text); name } catch (_: Throwable) { null }
+
+actual fun initialResetToken(): String? = try {
+    val q = window.location.search.removePrefix("?").split('&').firstOrNull { it.startsWith("reset=") }?.removePrefix("reset=")?.takeIf { it.length in 20..100 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
+    if (q != null) window.history.replaceState(null, "", window.location.pathname) // Code nicht in der Adresszeile/Chronik stehen lassen
+    q
+} catch (_: Throwable) { null }

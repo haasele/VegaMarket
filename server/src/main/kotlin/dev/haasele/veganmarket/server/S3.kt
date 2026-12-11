@@ -109,7 +109,8 @@ class S3Client(
         if (publicRead) {
             val policy = """{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$bucket/img/*"]}]}"""
             val (code, msg) = call("PUT", path, query = "policy=", body = policy.toByteArray(), contentType = "application/json")
-            check(code in 200..299) { "S3 Bucket-Richtlinie: HTTP $code $msg" }
+            // 403: der Zugangsschlüssel darf keine Richtlinien setzen – dann wurde sie beim Einrichten des Speichers (mc anonymous) gesetzt
+            check(code in 200..299 || code == 403) { "S3 Bucket-Richtlinie: HTTP $code $msg" }
         }
     }
 }

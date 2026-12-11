@@ -188,6 +188,12 @@ internal fun ChoiceCard(icon: ImageVector, title: String, text: String, selected
 @Composable
 fun AuthForm(model: AppModel) {
     val s = LocalStrings.current
+    // Konto mit 2FA: zweiter Schritt statt des Passwortformulars
+    if (model.mfaToken != null) { MfaStep(model); return }
+    var forgot by remember { mutableStateOf(false) }
+    var reset by remember { mutableStateOf(false) }
+    if (forgot) ForgotPasswordDialog(model, onHaveCode = { forgot = false; reset = true }, onDismiss = { forgot = false })
+    if (reset) ResetPasswordDialog(model) { reset = false }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var register by remember { mutableStateOf(false) }
@@ -208,6 +214,7 @@ fun AuthForm(model: AppModel) {
         Button(onClick = { model.authenticate(email, password, register) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
             Text(if (register) s.register else s.signIn)
         }
+        if (!register && model.passwordResetAvailable) TextButton(onClick = { forgot = true }) { Text(s.forgotLink) }
         TextButton(onClick = { register = !register }) { Text(if (register) s.haveAccount else s.newHere) }
     }
 }

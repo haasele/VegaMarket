@@ -16,6 +16,16 @@
 		max_size 4MB
 	}
 
+	# Produktfotos direkt aus dem Bildspeicher (nur lesen, nur der Ordner img); die Anwendung selbst ist daran nicht beteiligt
+	handle_path /files/* {
+		@write not method GET HEAD
+		respond @write 405
+		rewrite * /{$S3_BUCKET}{path}
+		reverse_proxy minio:9000
+		header Cache-Control "public, max-age=31536000, immutable"
+		header X-Content-Type-Options nosniff
+	}
+
 	reverse_proxy app:8081 {
 		transport http {
 			response_header_timeout 60s

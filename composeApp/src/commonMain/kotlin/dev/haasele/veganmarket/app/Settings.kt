@@ -71,6 +71,7 @@ fun SettingsScreen(model: AppModel) {
                         }
                     }
                 }
+                if (model.loggedIn && model.twoFactor != null) Section(s.settingsSecurity, Lucide.ShieldCheck) { SecuritySection(model) }
                 Section(s.settingsLanguage, Lucide.Languages) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(LanguagePref.SYSTEM to s.langSystem, LanguagePref.EN to s.langEnglish, LanguagePref.DE to s.langGerman).forEach { (p, label) ->

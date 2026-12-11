@@ -23,6 +23,12 @@ const TX = {
     users: 'users', openProduct: 'Open product', when: 'When', admin: 'Admin', action: 'Action', product: 'Product', details: 'Details',
     verification: 'Verification', verified: 'Verified', unverified: 'Unverified', disputed: 'Disputed', rejected: 'Rejected', makeVerified: 'Verify', makeUnverified: 'Reset',
     uploadImage: 'Upload image', uploadHint: 'Drop an image here or choose a file (PNG, JPEG, WebP, GIF · max 3 MB)', uploadPrimary: 'Use as primary image', uploading: 'Uploading…', goToImages: 'Go to images', rejectCurrent: 'Reject current image', replaceImage: 'Replace image', e_invalid_image: 'Not a valid image (PNG, JPEG, WebP or GIF)', e_image_too_large: 'Image too large (max 3 MB)', e_payload_too_large: 'Request too large',
+    security: 'Security', mfaTitle: 'Two-factor authentication', mfaCode: 'Code from your authenticator app, or a recovery key', mfaVerify: 'Verify', mfaBack: 'Back to sign-in',
+    setupTitle: 'Set up two-factor authentication', setupIntro: 'Administrator accounts require a second factor. Scan the QR code with an authenticator app (Aegis, 2FAS, Google Authenticator, Bitwarden …) or enter the key manually, then type the 6-digit code.', setupKey: 'Setup key', setupConfirm: 'Activate',
+    recoveryTitle: 'Your recovery keys', recoveryIntro: 'Each key works once: instead of a code if you lose your device, or to reset your password. They are shown only now – store them somewhere safe (password manager, printout).', recoveryCopy: 'Copy', recoveryDownload: 'Download', recoverySaved: 'I stored the keys safely', recoveryContinue: 'Continue',
+    lostAccess: 'Lost your password or device? Use a recovery key', recoverTitle: 'Recover administrator access', recoverIntro: 'Enter your email, one recovery key and a new password. Afterwards sign in with your new password and a code or another recovery key.', recoverKey: 'Recovery key', newPassword: 'New password', recoverDo: 'Reset password', recovered: 'Password changed – sign in now',
+    mfaOn: 'Two-factor authentication is on', keysLeft: '{n} recovery keys left', newKeys: 'Generate new recovery keys', newKeysInfo: 'Replaces all existing keys. Needs your password and a current code (or a recovery key).',
+    e_invalid_code: 'Wrong code', e_invalid_recovery: 'Recovery key invalid', e_mfa_setup_required: 'Set up two-factor authentication first', e_mfa_required: 'Please sign in with your second factor', e_admin_session_expired: 'Please sign in again', e_invalid_mfa_token: 'Sign in again', e_mfa_required_for_admin: '2FA cannot be turned off for administrators', e_bad_credentials2: 'Wrong password or code', e_too_many_requests: 'Too many attempts – please wait a moment', e_password_short: 'Password must be at least 8 characters', e_password_long: 'Password is too long',
     quoteFound: 'quote found', quoteMissing: 'quote NOT found', priceHint: 'Corrected prices are locked: the flyer will not overwrite them.',
     isNonFood: 'Non-food', unknown: 'Unclear', vegan: 'Vegan', vegetarian: 'Vegetarian', animal: 'Animal-based',
     r_WRONG_NAME: 'Wrong name/description', r_WRONG_CATEGORY: 'Wrong classification', r_WRONG_PRICE: 'Wrong price', r_WRONG_IMAGE: 'Wrong image',
@@ -49,6 +55,12 @@ const TX = {
     users: 'Nutzer', openProduct: 'Produkt öffnen', when: 'Wann', admin: 'Admin', action: 'Aktion', product: 'Produkt', details: 'Details',
     verification: 'Prüfung', verified: 'Geprüft', unverified: 'Ungeprüft', disputed: 'Strittig', rejected: 'Abgelehnt', makeVerified: 'Prüfen', makeUnverified: 'Zurücksetzen',
     uploadImage: 'Bild hochladen', uploadHint: 'Bild hierher ziehen oder Datei wählen (PNG, JPEG, WebP, GIF · max. 3 MB)', uploadPrimary: 'Als Hauptbild verwenden', uploading: 'Lädt hoch…', goToImages: 'Zu den Bildern', rejectCurrent: 'Aktuelles Bild ablehnen', replaceImage: 'Bild ersetzen', e_invalid_image: 'Kein gültiges Bild (PNG, JPEG, WebP oder GIF)', e_image_too_large: 'Bild zu groß (max. 3 MB)', e_payload_too_large: 'Anfrage zu groß',
+    security: 'Sicherheit', mfaTitle: 'Zwei-Faktor-Anmeldung', mfaCode: 'Code aus der Authenticator-App oder Wiederherstellungsschlüssel', mfaVerify: 'Bestätigen', mfaBack: 'Zurück zur Anmeldung',
+    setupTitle: 'Zwei-Faktor-Anmeldung einrichten', setupIntro: 'Administrator-Konten brauchen einen zweiten Faktor. QR-Code mit einer Authenticator-App scannen (Aegis, 2FAS, Google Authenticator, Bitwarden …) oder den Schlüssel von Hand eingeben und dann den 6-stelligen Code tippen.', setupKey: 'Einrichtungsschlüssel', setupConfirm: 'Aktivieren',
+    recoveryTitle: 'Deine Wiederherstellungsschlüssel', recoveryIntro: 'Jeder Schlüssel gilt einmal: statt eines Codes, wenn das Gerät verloren ist, oder um das Passwort zurückzusetzen. Sie werden nur jetzt angezeigt – sicher aufbewahren (Passwortmanager, Ausdruck).', recoveryCopy: 'Kopieren', recoveryDownload: 'Herunterladen', recoverySaved: 'Ich habe die Schlüssel sicher gespeichert', recoveryContinue: 'Weiter',
+    lostAccess: 'Passwort oder Gerät verloren? Wiederherstellungsschlüssel nutzen', recoverTitle: 'Admin-Zugang wiederherstellen', recoverIntro: 'E-Mail, einen Wiederherstellungsschlüssel und ein neues Passwort eingeben. Danach mit dem neuen Passwort und einem Code oder einem weiteren Schlüssel anmelden.', recoverKey: 'Wiederherstellungsschlüssel', newPassword: 'Neues Passwort', recoverDo: 'Passwort zurücksetzen', recovered: 'Passwort geändert – jetzt anmelden',
+    mfaOn: 'Zwei-Faktor-Anmeldung ist aktiv', keysLeft: 'Noch {n} Wiederherstellungsschlüssel', newKeys: 'Neue Wiederherstellungsschlüssel erzeugen', newKeysInfo: 'Ersetzt alle bisherigen Schlüssel. Braucht Passwort und einen aktuellen Code (oder einen Schlüssel).',
+    e_invalid_code: 'Code falsch', e_invalid_recovery: 'Wiederherstellungsschlüssel ungültig', e_mfa_setup_required: 'Bitte zuerst die Zwei-Faktor-Anmeldung einrichten', e_mfa_required: 'Bitte mit zweitem Faktor anmelden', e_admin_session_expired: 'Bitte erneut anmelden', e_invalid_mfa_token: 'Bitte erneut anmelden', e_mfa_required_for_admin: 'Für Administratoren lässt sich 2FA nicht abschalten', e_too_many_requests: 'Zu viele Versuche – bitte kurz warten', e_password_short: 'Das Passwort muss mindestens 8 Zeichen lang sein', e_password_long: 'Das Passwort ist zu lang',
     quoteFound: 'Zitat gefunden', quoteMissing: 'Zitat NICHT gefunden', priceHint: 'Korrigierte Preise sind gesperrt: der Prospekt überschreibt sie nicht.',
     isNonFood: 'Non-Food', unknown: 'Unklar', vegan: 'Vegan', vegetarian: 'Vegetarisch', animal: 'Tierisch',
     r_WRONG_NAME: 'Name/Beschreibung falsch', r_WRONG_CATEGORY: 'Falsche Einstufung', r_WRONG_PRICE: 'Preis falsch', r_WRONG_IMAGE: 'Falsches Bild',
@@ -103,7 +115,7 @@ async function call(method, path, body, opts = {}) {
   if (r.status === 401 && !opts.noLogout) { logout(); throw new Error(t('e_unauthorized')); }
   if (!r.ok) {
     let e = null; try { e = await r.json(); } catch { /* leer */ }
-    throw new Error((e && e.code && TX[lang]['e_' + e.code]) || (e && e.error) || ('HTTP ' + r.status));
+    const err = new Error((e && e.code && TX[lang]['e_' + e.code]) || (e && e.error) || ('HTTP ' + r.status)); err.code = e && e.code; throw err;
   }
   return r.status === 204 ? null : r.json();
 }
@@ -125,9 +137,9 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 const S = { view: 'products', q: '', filter: 'ALL', page: 0, allReports: false, drawer: null };
 const app = document.getElementById('app');
 
-function logout() { token = null; me = null; sessionStorage.removeItem('adm.token'); renderLogin(); }
+function logout() { token = null; me = null; S.view = 'products'; sessionStorage.removeItem('adm.token'); renderLogin(); }
 
-// ------------------------------------------------------------------ Login
+// ------------------------------------------------------------------ Login (Passwort → zweiter Faktor → ggf. Einrichtung)
 function renderLogin(err) {
   const email = h('input', { type: 'email', autocomplete: 'username' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password' });
@@ -136,16 +148,97 @@ function renderLogin(err) {
     msg.textContent = '';
     try {
       const r = await call('POST', '/api/auth/login', { email: email.value, password: pw.value }, { noLogout: true });
+      if (r.mfaRequired) return renderMfa(r.mfaToken);
       token = r.token; sessionStorage.setItem('adm.token', token);
       await start();
     } catch (e) { token = null; msg.textContent = e.message; }
   });
   app.replaceChildren(h('div', { class: 'card login' },
     h('div', { class: 'logo big' }, icon('leaf', 26)), h('h1', {}, 'VeganMarket · ' + t('title')),
-    h('label', {}, t('email')), email, h('p'), h('label', {}, t('password')), pw, h('p'), msg,
+    field(t('email'), email), field(t('password'), pw), msg,
     btn('log-in', t('signIn'), { class: 'primary', onclick: go }),
+    h('button', { class: 'linkbtn', onclick: () => renderRecover() }, icon('life-buoy', 14), t('lostAccess')),
     langSwitch()));
   pw.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+}
+
+/** Zweiter Schritt: 6-stelliger Code aus der Authenticator-App oder ein Wiederherstellungsschlüssel. */
+function renderMfa(mfaToken) {
+  const code = h('input', { type: 'text', autocomplete: 'one-time-code', inputmode: 'text', autocapitalize: 'characters', maxlength: '24' });
+  const msg = h('p', { class: 'error' });
+  const go = guard(async () => {
+    msg.textContent = '';
+    try {
+      const r = await call('POST', '/api/auth/mfa', { mfaToken, code: code.value }, { noLogout: true });
+      token = r.token; sessionStorage.setItem('adm.token', token); await start();
+    } catch (e) { msg.textContent = e.message; if (e.code === 'invalid_mfa_token') renderLogin(e.message); }
+  });
+  app.replaceChildren(h('div', { class: 'card login' }, h('div', { class: 'logo big' }, icon('smartphone', 26)), h('h1', {}, t('mfaTitle')),
+    field(t('mfaCode'), code), msg, btn('shield-check', t('mfaVerify'), { class: 'primary', onclick: go }),
+    h('button', { class: 'linkbtn', onclick: () => renderLogin() }, t('mfaBack')), langSwitch()));
+  code.addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); code.focus();
+}
+
+/** Admin ohne eigene Zugriffsmöglichkeit: Passwort mit einem Wiederherstellungsschlüssel zurücksetzen. */
+function renderRecover() {
+  const email = h('input', { type: 'email' }), key = h('input', { type: 'text', autocapitalize: 'characters', placeholder: 'ABCDE-12345' }), pw = h('input', { type: 'password', autocomplete: 'new-password' });
+  const msg = h('p', { class: 'error' });
+  const go = guard(async () => {
+    msg.textContent = '';
+    try { await call('POST', '/api/auth/admin-recover', { email: email.value, recoveryCode: key.value, password: pw.value }, { noLogout: true }); renderLogin(); toast(t('recovered')); }
+    catch (e) { msg.textContent = e.message; }
+  });
+  app.replaceChildren(h('div', { class: 'card login' }, h('div', { class: 'logo big' }, icon('life-buoy', 26)), h('h1', {}, t('recoverTitle')), h('p', { class: 'muted' }, t('recoverIntro')),
+    field(t('email'), email), field(t('recoverKey'), key), field(t('newPassword'), pw), msg,
+    btn('key-round', t('recoverDo'), { class: 'primary', onclick: go }), h('button', { class: 'linkbtn', onclick: () => renderLogin() }, t('mfaBack')), langSwitch()));
+}
+
+/** QR-Code aus den vom Server gelieferten Modulen (Zeilen aus 0/1), per DOM gezeichnet (CSP-sicher, kein Bild-Upload an Dritte). */
+function qrSvg(rows, px = 220) {
+  const n = rows.length, q = 4, ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: `0 0 ${n + 2 * q} ${n + 2 * q}`, width: px, height: px, 'shape-rendering': 'crispEdges', role: 'img', 'aria-label': 'QR' })) svg.setAttribute(k, v);
+  const bg = document.createElementNS(ns, 'rect'); for (const [k, v] of Object.entries({ width: n + 2 * q, height: n + 2 * q, fill: '#fff' })) bg.setAttribute(k, v); svg.append(bg);
+  const path = document.createElementNS(ns, 'path'); let d = '';
+  rows.forEach((row, y) => { let x = 0; while (x < n) { if (row[x] === '1') { let w = 1; while (x + w < n && row[x + w] === '1') w++; d += `M${x + q} ${y + q}h${w}v1h-${w}z`; x += w; } else x++; } });
+  path.setAttribute('d', d); path.setAttribute('fill', '#000'); svg.append(path);
+  return svg;
+}
+
+/** Einrichtung der Zwei-Faktor-Anmeldung (für Admins Pflicht): QR/Schlüssel, Bestätigung, dann Wiederherstellungsschlüssel. */
+async function renderSetup() {
+  const msg = h('p', { class: 'error' }), code = h('input', { type: 'text', autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '8', placeholder: '123 456' });
+  const box = h('div', { class: 'setupbox' }, '…');
+  app.replaceChildren(h('div', { class: 'card login wide' }, h('div', { class: 'logo big' }, icon('qr-code', 26)), h('h1', {}, t('setupTitle')), h('p', { class: 'muted' }, t('setupIntro')), box, msg,
+    h('button', { class: 'linkbtn', onclick: logout }, t('mfaBack')), langSwitch()));
+  try {
+    const s = await call('POST', '/api/me/2fa/setup', {}, { noLogout: true });
+    const confirm = guard(async () => {
+      msg.textContent = '';
+      try {
+        const r = await call('POST', '/api/me/2fa/enable', { code: code.value }, { noLogout: true });
+        token = r.token; sessionStorage.setItem('adm.token', token);
+        renderRecoveryKeys(r.recoveryCodes, start);
+      } catch (e) { msg.textContent = e.message; }
+    });
+    box.replaceChildren(h('div', { class: 'qrrow' }, qrSvg(s.qr), h('div', { class: 'grow' }, field(t('setupKey'), h('code', { class: 'secret' }, s.secret.replace(/(.{4})/g, '$1 ').trim())), field(t('mfaCode').split(',')[0], code),
+      btn('shield-check', t('setupConfirm'), { class: 'primary', onclick: confirm }))));
+    code.addEventListener('keydown', e => { if (e.key === 'Enter') confirm(); });
+  } catch (e) { msg.textContent = e.message; }
+}
+
+/** Wiederherstellungsschlüssel einmalig anzeigen; weiter erst nach Bestätigung. */
+function renderRecoveryKeys(codes, next) {
+  const ok = h('input', { type: 'checkbox' });
+  const cont = btn('check', t('recoveryContinue'), { class: 'primary', disabled: true, onclick: () => next() });
+  ok.addEventListener('change', () => { cont.disabled = !ok.checked; });
+  const text = codes.join('\n');
+  app.replaceChildren(h('div', { class: 'card login wide' }, h('div', { class: 'logo big' }, icon('key-round', 26)), h('h1', {}, t('recoveryTitle')), h('p', { class: 'muted' }, t('recoveryIntro')),
+    h('div', { class: 'keygrid' }, codes.map(c => h('code', {}, c))),
+    h('div', { class: 'actions' },
+      btn('copy', t('recoveryCopy'), { onclick: () => navigator.clipboard?.writeText(text).then(() => toast(t('recoveryCopy') + ' ✓')) }),
+      btn('download', t('recoveryDownload'), { onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob(['VeganMarket recovery keys\n\n' + text + '\n'], { type: 'text/plain' })), download: 'veganmarket-recovery-keys.txt' }); document.body.append(a); a.click(); a.remove(); } })),
+    h('label', { class: 'check' }, ok, t('recoverySaved')), cont));
 }
 
 function langSwitch() {
@@ -155,7 +248,10 @@ function langSwitch() {
 
 async function start() {
   try { me = await api('GET', '/me'); }
-  catch (e) { const m = e.message; token = null; sessionStorage.removeItem('adm.token'); return renderLogin(m.includes('Administrator') || m.includes('Administratorrechte') ? t('notAdmin') : m); }
+  catch (e) {
+    if (e.code === 'mfa_setup_required') return renderSetup(); // Admin hat noch keine 2FA: einrichten (die Sitzung bleibt, bis es geschafft ist)
+    const m = e.message; token = null; sessionStorage.removeItem('adm.token'); return renderLogin(m.includes('Administrator') || m.includes('Administratorrechte') ? t('notAdmin') : m);
+  }
   renderShell();
 }
 
@@ -186,10 +282,11 @@ function renderShell() {
   app.replaceChildren(
     h('header', { class: 'top' }, h('div', { class: 'logo' }, icon('leaf', 20)), h('h1', {}, 'VeganMarket · ' + t('title')), h('span', { class: 'muted who' }, icon('user', 14), me.email),
       langSwitch(), btn('log-out', t('signOut'), { onclick: logout })),
-    h('nav', { class: 'tabs' }, tabBtn('products', 'package', t('products')), tabBtn('reports', 'flag', t('reports')), tabBtn('audit', 'history', t('audit'))),
+    h('nav', { class: 'tabs' }, tabBtn('products', 'package', t('products')), tabBtn('reports', 'flag', t('reports')), tabBtn('audit', 'history', t('audit')), tabBtn('security', 'shield-check', t('security'))),
     content);
   if (S.view === 'products') renderProducts(content);
   else if (S.view === 'reports') renderReports(content);
+  else if (S.view === 'security') renderSecurity(content);
   else renderAudit(content);
 }
 
@@ -423,6 +520,23 @@ function renderAudit(root) {
     const list = await api('GET', '/audit');
     box.replaceChildren(list.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, icon('clock', 14), ' ' + t('when')), h('th', {}, icon('user', 14), ' ' + t('admin')), h('th', {}, t('action')), h('th', {}, icon('package', 14), ' ' + t('product')), h('th', {}, t('details')))),
       h('tbody', {}, list.map(a => h('tr', {}, h('td', { class: 'nowrap' }, fmtDate(a.at)), h('td', {}, a.admin), h('td', {}, h('span', { class: 'badge' }, a.action)), h('td', {}, a.productId != null ? String(a.productId) : ''), h('td', {}, a.details || '')))))) : h('p', { class: 'muted' }, t('empty')));
+  })();
+}
+
+// ------------------------------------------------------------------ Sicherheit (2FA-Status, neue Wiederherstellungsschlüssel)
+function renderSecurity(root) {
+  const box = h('div', { class: 'stackcards' }); root.append(box);
+  guard(async () => {
+    const st = await call('GET', '/api/me/2fa');
+    const pw = h('input', { type: 'password', autocomplete: 'current-password' }), code = h('input', { type: 'text', autocomplete: 'one-time-code', maxlength: '24' });
+    box.replaceChildren(h('section', { class: 'card' }, title('shield-check', t('mfaTitle'), h('span', { class: 'badges end' }, h('span', { class: 'badge verified' }, icon('check', 14), t('mfaOn')))),
+      h('p', { class: 'muted' }, t('keysLeft', { n: st.recoveryCodesLeft })),
+      h('h3', { class: 'ctitle' }, icon('key-round', 18), h('span', {}, t('newKeys'))), h('p', { class: 'muted' }, t('newKeysInfo')),
+      h('div', { class: 'row' }, field(t('password'), pw), field(t('mfaCode'), code)),
+      h('div', { class: 'actions' }, btn('key-round', t('newKeys'), { class: 'primary', onclick: guard(async () => {
+        const r = await call('POST', '/api/me/2fa/recovery', { password: pw.value, code: code.value });
+        token = r.token; sessionStorage.setItem('adm.token', token); renderRecoveryKeys(r.recoveryCodes, () => renderShell());
+      }) }))));
   })();
 }
 

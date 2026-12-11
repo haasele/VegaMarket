@@ -36,3 +36,5 @@ actual fun saveTextFile(name: String, text: String): String? = runCatching {
     f.writeText(text, Charsets.UTF_8)
     f.absolutePath
 }.getOrNull()
+
+actual fun initialResetToken(): String? = null

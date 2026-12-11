@@ -76,6 +76,17 @@ class Api(private val baseUrl: String, private val token: () -> String?) {
     suspend fun toggleShopping(id: Long) { http.post("$baseUrl/api/me/shopping/$id/toggle") { auth() }.check() }
     suspend fun deleteShopping(id: Long) { http.delete("$baseUrl/api/me/shopping/$id") { auth() }.check() }
 
+    suspend fun authConfig(): AuthConfig = http.get("$baseUrl/api/auth/config").check().body()
+    suspend fun mfa(mfaToken: String, code: String): AuthResponse =
+        http.post("$baseUrl/api/auth/mfa") { contentType(ContentType.Application.Json); setBody(MfaVerifyRequest(mfaToken, code)) }.check().body()
+    suspend fun forgot(email: String, lang: String) { http.post("$baseUrl/api/auth/forgot") { contentType(ContentType.Application.Json); setBody(ForgotPasswordRequest(email, lang)) }.check() }
+    suspend fun reset(token: String, password: String) { http.post("$baseUrl/api/auth/reset") { contentType(ContentType.Application.Json); setBody(ResetPasswordRequest(token, password)) }.check() }
+    suspend fun twoFactorStatus(): TwoFactorStatus = http.get("$baseUrl/api/me/2fa") { auth() }.check().body()
+    suspend fun twoFactorSetup(): TwoFactorSetup = http.post("$baseUrl/api/me/2fa/setup") { auth(); setBody(emptyMap<String, String>()) }.check().body()
+    suspend fun twoFactorEnable(code: String): TwoFactorEnabled = http.post("$baseUrl/api/me/2fa/enable") { auth(); setBody(TwoFactorEnableRequest(code)) }.check().body()
+    suspend fun twoFactorDisable(password: String, code: String): AuthResponse = http.post("$baseUrl/api/me/2fa/disable") { auth(); setBody(TwoFactorDisableRequest(password, code)) }.check().body()
+    suspend fun twoFactorRecovery(password: String, code: String): TwoFactorEnabled = http.post("$baseUrl/api/me/2fa/recovery") { auth(); setBody(TwoFactorRecoveryRequest(password, code)) }.check().body()
+
     suspend fun createTransfer(items: List<TransferItem>): TransferCreated =
         http.post("$baseUrl/api/transfer") { contentType(ContentType.Application.Json); setBody(TransferRequest(items)) }.check().body()
     suspend fun pickupTransfer(code: String): TransferPayload =
