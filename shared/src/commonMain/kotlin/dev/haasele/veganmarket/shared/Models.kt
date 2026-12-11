@@ -139,7 +139,11 @@ data class OffersResponse(
 data class AuthRequest(val email: String, val password: String)
 
 @Serializable
-data class AuthResponse(val token: String, val email: String)
+data class AuthResponse(
+    val token: String, val email: String,
+    /** Konto hat 2FA: [token] ist leer, mit [mfaToken] und dem Code geht es bei /api/auth/mfa weiter (5 Minuten gültig). */
+    val mfaRequired: Boolean = false, val mfaToken: String? = null,
+)
 
 @Serializable
 data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
@@ -186,3 +190,22 @@ data class NewShoppingItem(val text: String, val offerId: String? = null)
 @Serializable
 /** [code] ist ein sprachneutraler Fehlercode (die App übersetzt ihn); [error] ist ein englischer Ersatztext. */
 data class ErrorResponse(val error: String, val code: String? = null)
+
+
+// ---- Zwei-Faktor-Anmeldung (TOTP), Wiederherstellung, Passwort zurücksetzen
+
+@Serializable data class MfaVerifyRequest(val mfaToken: String, val code: String)
+@Serializable data class ForgotPasswordRequest(val email: String, val lang: String? = null)
+@Serializable data class ResetPasswordRequest(val token: String, val password: String)
+/** Admin-Konto: Passwort mit einem Wiederherstellungsschlüssel zurücksetzen (die normale E-Mail-Wiederherstellung gibt es für Admins nicht). */
+@Serializable data class AdminRecoverRequest(val email: String, val recoveryCode: String, val password: String)
+@Serializable data class AuthConfig(val passwordReset: Boolean)
+
+@Serializable data class TwoFactorStatus(val enabled: Boolean, val recoveryCodesLeft: Int, val required: Boolean)
+/** [qr]: Zeilen aus '0'/'1' (ein Modul je Zeichen, ohne Rand) – die Oberfläche zeichnet das Bild selbst. */
+@Serializable data class TwoFactorSetup(val secret: String, val otpauthUri: String, val qr: List<String>)
+@Serializable data class TwoFactorEnableRequest(val code: String)
+/** Wiederherstellungsschlüssel werden nur dieses eine Mal angezeigt. [token] ist die neue, mit 2FA bestätigte Sitzung. */
+@Serializable data class TwoFactorEnabled(val recoveryCodes: List<String>, val token: String)
+@Serializable data class TwoFactorDisableRequest(val password: String, val code: String)
+@Serializable data class TwoFactorRecoveryRequest(val password: String, val code: String)

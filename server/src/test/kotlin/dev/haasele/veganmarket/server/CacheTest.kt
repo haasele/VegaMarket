@@ -107,8 +107,7 @@ class CacheTest {
                 // Produktdetail wird gecacht und nach Admin-Änderung neu gebaut
                 val pid = first.offers.first { it.productId != null }.productId!!
                 val d1 = c.get("/api/products/$pid").body<ProductDetail>()
-                db.createUser("admin@shop.de", at.favre.lib.crypto.bcrypt.BCrypt.withDefaults().hashToString(4, "passwort123".toCharArray()))
-                val token = c.post("/api/auth/login") { contentType(ContentType.Application.Json); setBody(AuthRequest("admin@shop.de", "passwort123")) }.body<AuthResponse>().token
+                val token = adminTokenFor(db, "admin@shop.de", "test-secret-test-secret-test-secret!")
                 c.put("/api/admin/products/$pid") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(ProductEdit(name = d1.name + " NEU")) }
                 assertEquals(d1.name + " NEU", c.get("/api/products/$pid").body<ProductDetail>().name)
                 // Ein nicht angemeldeter Aufruf der Admin-API darf den Cache nicht leeren

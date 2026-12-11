@@ -28,6 +28,8 @@ dependencies {
     implementation(libs.sqlite.jdbc)
     implementation(libs.bcrypt)
     implementation(libs.lettuce) // Redis-Protokoll-Client: Valkey, DragonflyDB, Redis, KeyDB
+    implementation(libs.zxing) // QR-Code für die 2FA-Einrichtung
+    implementation(libs.jakarta.mail) // SMTP für Passwort-Zurücksetzen-E-Mails
     implementation(libs.okhttp) // Seitenabruf mit Prüfung der tatsächlich verbundenen IP (SSRF-Schutz)
     implementation(libs.logback)
 

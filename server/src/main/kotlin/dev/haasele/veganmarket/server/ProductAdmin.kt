@@ -57,7 +57,7 @@ sealed interface ReportResult {
  * Produkte verwalten (Admin) und Nutzer-Meldungen sammeln. Eine Meldung zählt je Person nur einmal pro Typ; ein Produkt
  * landet in der Admin-Warteschlange, sobald [reportThreshold] verschiedene Personen offene Meldungen abgegeben haben.
  */
-class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = ReportRules.DEFAULT_THRESHOLD) {
+class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = ReportRules.DEFAULT_THRESHOLD, private val objects: ObjectStore? = null) {
     private fun now() = Instant.now().toString()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -175,7 +175,7 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
 
     private fun imageOf(pid: Long): String? {
         val imgs = ProductImages.selectAll().where { (ProductImages.productId eq pid) and (ProductImages.verification neq Verification.REJECTED.name) }.toList()
-        return (imgs.firstOrNull { it[ProductImages.primary] } ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.VERIFIED.name } ?: imgs.firstOrNull())?.get(ProductImages.url)
+        return (imgs.firstOrNull { it[ProductImages.primary] } ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.VERIFIED.name } ?: imgs.firstOrNull())?.let { it[ProductImages.mirrorUrl] ?: it[ProductImages.url] }
     }
 
     private fun latestPrice(pid: Long): Int? = ProductPrices.selectAll().where { ProductPrices.productId eq pid }
@@ -212,7 +212,7 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
             Verification.valueOf(r[ProductTable.dietVerification]), r[ProductTable.dietVerifiedBy]?.let { Reasons.render(it, lang) },
             r[ProductTable.ingredients], r[ProductTable.ingredientsSource], Verification.valueOf(r[ProductTable.ingredientsVerification]),
             images = ProductImages.selectAll().where { ProductImages.productId eq id }.orderBy(ProductImages.id to SortOrder.ASC)
-                .map { AdminImage(it[ProductImages.id], it[ProductImages.url], it[ProductImages.origin], Verification.valueOf(it[ProductImages.verification]), it[ProductImages.primary]) },
+                .map { AdminImage(it[ProductImages.id], it[ProductImages.mirrorUrl] ?: it[ProductImages.url], it[ProductImages.origin], Verification.valueOf(it[ProductImages.verification]), it[ProductImages.primary]) },
             names = ProductNames.selectAll().where { ProductNames.productId eq id }.map { AdminName(it[ProductNames.normName], it[ProductNames.rawName], it[ProductNames.origin]) },
             prices = ProductPrices.selectAll().where { ProductPrices.productId eq id }.orderBy(ProductPrices.validFrom to SortOrder.DESC, ProductPrices.id to SortOrder.DESC)
                 .map { AdminPrice(it[ProductPrices.id], Retailer.valueOf(it[ProductPrices.retailer]), it[ProductPrices.priceCents], it[ProductPrices.originalPriceCents], it[ProductPrices.unit], it[ProductPrices.validFrom], it[ProductPrices.validTo], it[ProductPrices.locked]) },
@@ -440,12 +440,12 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
 
     // ------------------------------------------------------------------ Bilder
 
-    private fun addImageTx(pid: Long, url: String, primary: Boolean, v: Verification) {
+    private fun addImageTx(pid: Long, url: String, primary: Boolean, v: Verification, mirrorUrl: String? = null) {
         val u = checkHttps(url)
         val ex = ProductImages.selectAll().where { (ProductImages.productId eq pid) and (ProductImages.url eq u) }.firstOrNull()
         val imgId = if (ex != null) {
-            ProductImages.update({ ProductImages.id eq ex[ProductImages.id] }) { it[verification] = v.name }; ex[ProductImages.id]
-        } else ProductImages.insert { it[productId] = pid; it[ProductImages.url] = u; it[origin] = "admin"; it[verification] = v.name }[ProductImages.id]
+            ProductImages.update({ ProductImages.id eq ex[ProductImages.id] }) { it[verification] = v.name; if (mirrorUrl != null) it[ProductImages.mirrorUrl] = mirrorUrl }; ex[ProductImages.id]
+        } else ProductImages.insert { it[productId] = pid; it[ProductImages.url] = u; it[origin] = "admin"; it[verification] = v.name; it[ProductImages.mirrorUrl] = mirrorUrl }[ProductImages.id]
         if (primary) {
             ProductImages.update({ ProductImages.productId eq pid }) { it[ProductImages.primary] = false }
             ProductImages.update({ ProductImages.id eq imgId }) { it[ProductImages.primary] = true }
@@ -453,15 +453,25 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
     }
 
     /** Eigenes Bild hochladen: Bytes prüfen, speichern (inhaltsadressiert) und als verifiziertes Produktbild anlegen. */
-    fun uploadImage(pid: Long, bytes: ByteArray, primary: Boolean) = transaction {
-        if (ProductTable.selectAll().where { ProductTable.id eq pid }.empty()) throw AdminException("not_found", 404)
+    suspend fun uploadImage(pid: Long, bytes: ByteArray, primary: Boolean): String {
+        if (transaction { ProductTable.selectAll().where { ProductTable.id eq pid }.empty() }) throw AdminException("not_found", 404)
         if (bytes.size > MAX_UPLOAD_BYTES) throw AdminException("image_too_large", 413)
         val type = sniffImageType(bytes) ?: throw AdminException("invalid_image")
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        if (UploadedImages.selectAll().where { UploadedImages.hash eq hash }.empty())
-            UploadedImages.insert { it[UploadedImages.hash] = hash; it[contentType] = type; it[data] = org.jetbrains.exposed.sql.statements.api.ExposedBlob(bytes) }
-        addImageTx(pid, "/media/$hash", primary, Verification.VERIFIED)
-        "/media/$hash"
+        val url = if (objects != null) {
+            // Zentraler Bildspeicher: Nutzer laden das Bild direkt von dort
+            val key = "img/$hash.${ImageMirror.extension(type)}"
+            if (!objects.exists(key)) objects.put(key, bytes, type)
+            objects.publicUrl(key)
+        } else {
+            transaction {
+                if (UploadedImages.selectAll().where { UploadedImages.hash eq hash }.empty())
+                    UploadedImages.insert { it[UploadedImages.hash] = hash; it[contentType] = type; it[data] = org.jetbrains.exposed.sql.statements.api.ExposedBlob(bytes) }
+            }
+            "/media/$hash"
+        }
+        transaction { addImageTx(pid, url, primary, Verification.VERIFIED, mirrorUrl = url) }
+        return url
     }
 
     /** Ausgelieferte Bilddatei (Inhaltstyp, Bytes) zu einem Hash. */

@@ -17,11 +17,8 @@ import kotlin.test.*
 
 class AdminApiTest {
     private class Env(val client: io.ktor.client.HttpClient, val repo: OfferRepository, val admin: ProductAdmin, val db: Db) {
-        /** Admin-Konten lassen sich nicht öffentlich registrieren (nur per Bootstrap): hier direkt in der Datenbank anlegen. */
-        suspend fun admin(email: String = "admin@shop.de"): String {
-            if (db.findUser(email.lowercase()) == null) db.createUser(email.lowercase(), at.favre.lib.crypto.bcrypt.BCrypt.withDefaults().hashToString(4, "passwort123".toCharArray()))
-            return client.post("/api/auth/login") { contentType(ContentType.Application.Json); setBody(AuthRequest(email, "passwort123")) }.body<AuthResponse>().token
-        }
+        /** Admin-Konten lassen sich nicht öffentlich registrieren (nur per Bootstrap) und brauchen 2FA: hier direkt in der Datenbank anlegen. */
+        suspend fun admin(email: String = "admin@shop.de"): String = adminTokenFor(db, email, "test")
     }
 
     private fun withApp(block: suspend ApplicationTestBuilder.(Env) -> Unit) = testApplication {
@@ -174,10 +171,7 @@ class AdminApiTest {
         val fresh = e.admin()
         assertEquals(HttpStatusCode.OK, e.client.get("/api/admin/products") { bearerAuth(fresh) }.status)
         // Gleiches Konto, aber Token vor 13 Stunden ausgestellt (noch gültig, aber zu alt für die Verwaltung)
-        val uid = e.db.findUser("admin@shop.de")!!.id
-        val old = com.auth0.jwt.JWT.create().withIssuer("veganmarket").withAudience("veganmarket-app").withSubject(uid.toString()).withClaim("tv", e.db.tokenVersion(uid) ?: 0)
-            .withIssuedAt(java.util.Date(System.currentTimeMillis() - 13L * 3600 * 1000)).withExpiresAt(java.util.Date(System.currentTimeMillis() + 3600_000))
-            .sign(com.auth0.jwt.algorithms.Algorithm.HMAC256("test"))
+        val old = adminTokenFor(e.db, "admin@shop.de", "test", issuedAtMs = System.currentTimeMillis() - 13L * 3600 * 1000)
         val r = e.client.get("/api/admin/products") { bearerAuth(old) }
         assertEquals(HttpStatusCode.Unauthorized, r.status)
         // Normale Nutzer-Funktionen funktionieren mit dem alten Token weiterhin

@@ -75,6 +75,10 @@ object ProductImages : Table("product_image") {
     val verification = varchar("verification", 16).default(Verification.UNVERIFIED.name)
     /** Hauptbild (vom Admin gesetzt): wird vor allen anderen ausgeliefert */
     val primary = bool("is_primary").default(false)
+    /** Adresse der Kopie im eigenen Bildspeicher (S3/MinIO) – nur diese wird an Nutzer ausgeliefert, sobald der Speicher aktiv ist. */
+    val mirrorUrl = varchar("mirror_url", 1000).nullable()
+    val mirrorAttempts = integer("mirror_attempts").default(0)
+    val mirrorTriedAt = varchar("mirror_tried_at", 32).nullable()
     init { uniqueIndex(productId, url) }
     override val primaryKey = PrimaryKey(id)
 }
@@ -124,6 +128,33 @@ class ProductToVerify(
 
 class ProductStore {
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Zentraler Bildspeicher aktiv: Nutzer bekommen ausschließlich Adressen unseres eigenen Speichers ([ProductImages.mirrorUrl]),
+     * nie die Adresse der Quelle (Open Food Facts u. a.). Noch nicht kopierte Bilder bleiben bis zum Spiegeln unsichtbar.
+     */
+    @Volatile var mirrorOnly = false
+
+    private fun exposed(r: ResultRow): String? = if (mirrorOnly) r[ProductImages.mirrorUrl] else r[ProductImages.mirrorUrl] ?: r[ProductImages.url]
+
+    /** Noch nicht gespiegelte Bilder (nicht abgelehnt, wenige Fehlversuche, mit Wartezeit nach Fehlern). */
+    fun pendingMirror(limit: Int, maxAttempts: Int = 5): List<Pair<Long, String>> = transaction {
+        val now = Instant.now()
+        ProductImages.selectAll()
+            .where { ProductImages.mirrorUrl.isNull() and (ProductImages.verification neq Verification.REJECTED.name) and (ProductImages.mirrorAttempts less maxAttempts) and ProductImages.url.like("https://%") }
+            .orderBy(ProductImages.mirrorAttempts to SortOrder.ASC, ProductImages.id to SortOrder.DESC)
+            .limit(limit * 4)
+            .filter { r -> val t = r[ProductImages.mirrorTriedAt]; t == null || Instant.parse(t).plusSeconds(600L * r[ProductImages.mirrorAttempts] * r[ProductImages.mirrorAttempts]).isBefore(now) }
+            .take(limit).map { it[ProductImages.id] to it[ProductImages.url] }
+    }
+
+    fun markMirrored(id: Long, url: String) = transaction { ProductImages.update({ ProductImages.id eq id }) { it[mirrorUrl] = url; it[mirrorTriedAt] = Instant.now().toString() }; Unit }
+
+    fun markMirrorFailed(id: Long) = transaction {
+        val a = ProductImages.selectAll().where { ProductImages.id eq id }.singleOrNull()?.get(ProductImages.mirrorAttempts) ?: return@transaction
+        ProductImages.update({ ProductImages.id eq id }) { it[mirrorAttempts] = a + 1; it[mirrorTriedAt] = Instant.now().toString() }
+        Unit
+    }
 
     companion object {
         /** Zum Abgleich: klein, ohne Akzente, nur Buchstaben/Ziffern. */
@@ -211,16 +242,19 @@ class ProductStore {
         val imgs = ProductImages.selectAll().where { ProductImages.productId eq pid }.toList()
         val primaryImg = imgs.firstOrNull { it[ProductImages.primary] && it[ProductImages.verification] != Verification.REJECTED.name }
         val verifiedImg = primaryImg ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.VERIFIED.name }
-        val offeredOk = o.imageUrl?.takeIf { u -> imgs.none { it[ProductImages.url] == u && it[ProductImages.verification] == Verification.REJECTED.name } }
-        val usable = verifiedImg?.get(ProductImages.url) ?: offeredOk
-            ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.UNVERIFIED.name }?.get(ProductImages.url)?.takeIf { o.imageUrl != null }
+        // Das vom Prospekt/Katalog gelieferte Bild (falls nicht abgelehnt) – im Spiegel-Modus nur in seiner gespiegelten Form
+        val offeredRow = o.imageUrl?.let { u -> imgs.firstOrNull { it[ProductImages.url] == u } }
+        val offeredOk = offeredRow?.takeIf { it[ProductImages.verification] != Verification.REJECTED.name }?.let(::exposed)
+            ?: if (offeredRow == null && !mirrorOnly) o.imageUrl else null
+        val usable = verifiedImg?.let(::exposed) ?: offeredOk
+            ?: imgs.firstOrNull { it[ProductImages.verification] == Verification.UNVERIFIED.name }?.let(::exposed)?.takeIf { o.imageUrl != null }
         val dv = Verification.valueOf(row[ProductTable.dietVerification])
         (if (row[ProductTable.nameLocked]) o.copy(title = row[ProductTable.name]) else o).let { base ->
             if (lockedPrice != null) base.copy(priceCents = lockedPrice[ProductPrices.priceCents], originalPriceCents = lockedPrice[ProductPrices.originalPriceCents], unit = lockedPrice[ProductPrices.unit]) else base
         }.copy(
             productId = pid,
             imageUrl = usable,
-            imageVerified = usable != null && imgs.any { it[ProductImages.url] == usable && it[ProductImages.verification] == Verification.VERIFIED.name },
+            imageVerified = usable != null && imgs.any { exposed(it) == usable && it[ProductImages.verification] == Verification.VERIFIED.name },
             diet = Diet.valueOf(row[ProductTable.diet]), confidence = row[ProductTable.dietConfidence], reason = row[ProductTable.dietReason],
             dietVerified = dv == Verification.VERIFIED,
             ingredients = row[ProductTable.ingredients] ?: o.ingredients,
@@ -290,7 +324,7 @@ class ProductStore {
             alternativeNames = ProductNames.selectAll().where { ProductNames.productId eq id }.map { it[ProductNames.rawName] }
                 .filter { norm(it) != norm(r[ProductTable.name]) }.distinct(),
             images = ProductImages.selectAll().where { ProductImages.productId eq id }
-                .map { ProductImageInfo(it[ProductImages.url], it[ProductImages.origin], Verification.valueOf(it[ProductImages.verification])) },
+                .mapNotNull { r -> exposed(r)?.let { ProductImageInfo(it, r[ProductImages.origin], Verification.valueOf(r[ProductImages.verification])) } },
             ingredients = r[ProductTable.ingredients], ingredientsVerification = Verification.valueOf(r[ProductTable.ingredientsVerification]),
             diet = Diet.valueOf(r[ProductTable.diet]), dietConfidence = r[ProductTable.dietConfidence], dietReason = r[ProductTable.dietReason],
             dietVerification = Verification.valueOf(r[ProductTable.dietVerification]),

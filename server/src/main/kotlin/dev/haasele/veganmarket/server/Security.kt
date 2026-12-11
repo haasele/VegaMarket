@@ -139,6 +139,12 @@ object ConfigCheck {
         if (config.jwtSecret == DEV_SECRET) add("JWT_SECRET ist nicht gesetzt (Standardwert ist öffentlich bekannt).")
         else if (config.jwtSecret.length < 32) add("JWT_SECRET ist zu kurz (mindestens 32 Zeichen, z. B. `openssl rand -base64 48`).")
         if (config.corsOrigins.any { it.startsWith("http://") && !it.contains("localhost") }) add("CORS_ORIGINS enthält eine unverschlüsselte http-Adresse.")
+        if ((System.getenv("SMTP_HOST") != null || System.getenv("MAIL_MODE") != null) && config.publicUrl == null) add("PUBLIC_URL fehlt: ohne sie können keine Links für 'Passwort vergessen' gebildet werden.")
+        if (config.publicUrl != null && !config.publicUrl.startsWith("https://")) add("PUBLIC_URL muss https:// sein.")
+        if (System.getenv("MAIL_MODE") == "log") add("MAIL_MODE=log schreibt Zurücksetzen-Links ins Log – nur für die Entwicklung.")
+        val s3 = listOf(config.s3Endpoint, config.s3Bucket, config.s3AccessKey, config.s3SecretKey, config.mediaPublicUrl)
+        if (s3.any { it != null } && s3.any { it == null }) add("Bildspeicher unvollständig konfiguriert: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY und MEDIA_PUBLIC_URL gehören zusammen.")
+        if (config.mediaPublicUrl != null && !config.mediaPublicUrl.startsWith("https://")) add("MEDIA_PUBLIC_URL muss https:// sein (sonst Mixed Content in der Web-App).")
     }
 
     /** @return Hinweise, die den Start nicht verhindern. */

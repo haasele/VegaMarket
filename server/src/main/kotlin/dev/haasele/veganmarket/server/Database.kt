@@ -10,6 +10,8 @@ import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
@@ -29,7 +31,28 @@ object Users : Table("users") {
     val onboarded = bool("onboarded").default(false)
     /** Wird bei Passwortwechsel/"überall abmelden"/Löschen erhöht: ältere Tokens sind damit sofort ungültig. */
     val tokenVersion = integer("token_version").default(0)
+    /** TOTP-Geheimnis (verschlüsselt). Gilt erst mit [totpEnabled]; davor ist es nur der Einrichtungsvorschlag. */
+    val totpSecret = varchar("totp_secret", 200).nullable()
+    val totpEnabled = bool("totp_enabled").default(false)
+    /** Zuletzt akzeptierter 30-s-Schritt: ein Code kann nicht zweimal verwendet werden. */
+    val totpLastStep = long("totp_last_step").default(0)
     override val primaryKey = PrimaryKey(id)
+}
+
+/** Einmalig einlösbare Wiederherstellungsschlüssel (nur als HMAC gespeichert). */
+object RecoveryCodeTable : Table("recovery_code") {
+    val userId = long("user_id").references(Users.id)
+    val hash = varchar("hash", 64)
+    val usedAt = long("used_at").nullable()
+    override val primaryKey = PrimaryKey(userId, hash)
+}
+
+/** Passwort-Zurücksetzen-Links: nur der SHA-256 des Tokens liegt in der Datenbank, höchstens ein offener Link je Konto. */
+object PasswordResets : Table("password_reset") {
+    val tokenHash = varchar("token_hash", 64)
+    val userId = long("user_id").references(Users.id)
+    val expiresAt = long("expires_at")
+    override val primaryKey = PrimaryKey(tokenHash)
 }
 
 object Favorites : Table("favorites") {
@@ -62,7 +85,7 @@ class Db(url: String) {
         // SQLite kennt keine parallelen Schreib-Transaktionen
         org.jetbrains.exposed.sql.transactions.TransactionManager.manager.defaultIsolationLevel =
             Connection.TRANSACTION_SERIALIZABLE
-        transaction { SchemaUtils.createMissingTablesAndColumns(Users, Favorites, ShoppingItems, ProductTable, ProductNames, ProductImages, ProductPrices, VerificationRuns, ProductTombstones, ProductReports, AdminAuditLog, ProductEans, UploadedImages) }
+        transaction { SchemaUtils.createMissingTablesAndColumns(Users, Favorites, ShoppingItems, ProductTable, ProductNames, ProductImages, ProductPrices, VerificationRuns, ProductTombstones, ProductReports, AdminAuditLog, ProductEans, UploadedImages, RecoveryCodeTable, PasswordResets) }
     }
 
     // ---- Benutzer
@@ -95,8 +118,64 @@ class Db(url: String) {
         v
     }
 
+    // ---- Zwei-Faktor, Wiederherstellung, Zurücksetzen
+
+    class TotpState(val sealedSecret: String?, val enabled: Boolean, val lastStep: Long)
+
+    fun totp(id: Long): TotpState? = transaction { Users.selectAll().where { Users.id eq id }.singleOrNull()?.let { TotpState(it[Users.totpSecret], it[Users.totpEnabled], it[Users.totpLastStep]) } }
+
+    /** Neues (noch nicht aktives) Geheimnis zur Einrichtung ablegen. */
+    fun setPendingTotp(id: Long, sealed: String) = transaction { Users.update({ Users.id eq id }) { it[totpSecret] = sealed; it[totpEnabled] = false; it[totpLastStep] = 0 }; Unit }
+
+    /** Aktiviert 2FA und ersetzt alle Wiederherstellungsschlüssel. */
+    fun enableTotp(id: Long, step: Long, recoveryHashes: List<String>) = transaction {
+        Users.update({ Users.id eq id }) { it[totpEnabled] = true; it[totpLastStep] = step }
+        RecoveryCodeTable.deleteWhere { userId eq id }
+        recoveryHashes.forEach { h -> RecoveryCodeTable.insert { it[userId] = id; it[hash] = h } }
+        Unit
+    }
+
+    fun disableTotp(id: Long) = transaction {
+        Users.update({ Users.id eq id }) { it[totpSecret] = null; it[totpEnabled] = false; it[totpLastStep] = 0 }
+        RecoveryCodeTable.deleteWhere { userId eq id }
+        Unit
+    }
+
+    /** Merkt den Schritt vor, wenn er neuer ist als der letzte (atomar, gegen gleichzeitige Wiederverwendung). */
+    fun claimTotpStep(id: Long, step: Long): Boolean = transaction { Users.update({ (Users.id eq id) and (Users.totpLastStep less step) }) { it[totpLastStep] = step } == 1 }
+
+    fun replaceRecoveryCodes(id: Long, hashes: List<String>) = transaction {
+        RecoveryCodeTable.deleteWhere { userId eq id }
+        hashes.forEach { h -> RecoveryCodeTable.insert { it[userId] = id; it[hash] = h } }
+        Unit
+    }
+
+    /** Löst einen Schlüssel ein (einmalig). @return true, wenn er gültig und unbenutzt war. */
+    fun consumeRecoveryCode(id: Long, hashed: String, nowMs: Long): Boolean = transaction {
+        RecoveryCodeTable.update({ (RecoveryCodeTable.userId eq id) and (RecoveryCodeTable.hash eq hashed) and RecoveryCodeTable.usedAt.isNull() }) { it[usedAt] = nowMs } == 1
+    }
+
+    fun recoveryCodesLeft(id: Long): Int = transaction { RecoveryCodeTable.selectAll().where { (RecoveryCodeTable.userId eq id) and RecoveryCodeTable.usedAt.isNull() }.count().toInt() }
+
+    fun createReset(id: Long, tokenHash: String, expiresAt: Long) = transaction {
+        PasswordResets.deleteWhere { userId eq id }
+        PasswordResets.insert { it[PasswordResets.tokenHash] = tokenHash; it[userId] = id; it[PasswordResets.expiresAt] = expiresAt }
+        Unit
+    }
+
+    /** Löst einen Zurücksetzen-Link ein (einmalig, nicht abgelaufen). @return die Konto-ID */
+    fun takeReset(tokenHash: String, nowMs: Long): Long? = transaction {
+        val r = PasswordResets.selectAll().where { PasswordResets.tokenHash eq tokenHash }.singleOrNull() ?: return@transaction null
+        PasswordResets.deleteWhere { PasswordResets.tokenHash eq tokenHash }
+        if (r[PasswordResets.expiresAt] > nowMs) r[PasswordResets.userId] else null
+    }
+
+    fun purgeResets(nowMs: Long) = transaction { PasswordResets.deleteWhere { expiresAt less nowMs }; Unit }
+
     /** Konto samt aller persönlichen Daten endgültig löschen (Favoriten, Einkaufsliste, Meldungen). */
     fun deleteUser(id: Long) = transaction {
+        RecoveryCodeTable.deleteWhere { userId eq id }
+        PasswordResets.deleteWhere { userId eq id }
         Favorites.deleteWhere { userId eq id }
         ShoppingItems.deleteWhere { userId eq id }
         ProductReports.deleteWhere { userId eq id }

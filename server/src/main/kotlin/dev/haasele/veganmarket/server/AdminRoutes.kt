@@ -49,6 +49,14 @@ fun Route.adminRoutes(
                 call.respond(HttpStatusCode.Forbidden, ErrorResponse("Administrator access required", "forbidden")); finish()
             } else if (!call.adminSessionFresh()) { // Admin, aber Anmeldung zu alt: neu anmelden
                 call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Please sign in again", "admin_session_expired")); finish()
+            } else {
+                // Admin-Konten brauchen 2FA: ohne Einrichtung nur die Einrichtung selbst (/api/me/2fa), ohne Bestätigung dieser Sitzung neu anmelden
+                val p = call.principal<JWTPrincipal>()!!
+                if (db.totp(p.payload.subject.toLong())?.enabled != true) {
+                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("Set up two-factor authentication first", "mfa_setup_required")); finish()
+                } else if (p.payload.getClaim("mfa").asBoolean() != true) {
+                    call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Sign in with your second factor", "mfa_required")); finish()
+                }
             }
         }
         // Jede Admin-Änderung erhöht die "Admin-Version" im Cache: Produkt-/Bild-Antworten werden dadurch sofort neu gebaut

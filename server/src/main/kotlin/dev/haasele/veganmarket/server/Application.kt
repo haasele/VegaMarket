@@ -47,6 +47,7 @@ import kotlinx.serialization.json.Json
 import java.util.Date
 
 private const val ISSUER = "veganmarket"
+private const val MFA_AUDIENCE = "veganmarket-mfa"
 private val securityLog = org.slf4j.LoggerFactory.getLogger("security")
 
 /** Datenbank-Standarddatei; eine vorhandene Datei aus der Zeit vor der Umbenennung (prospekt-kompass.db) wird einmalig übernommen. */
@@ -93,6 +94,15 @@ class ServerConfig(
     /** Redis-kompatibler Cache (DragonflyDB, Valkey, KeyDB, Redis): redis://host:6379 oder rediss://host:6379 (TLS). Leer = lokaler Speicher. */
     val cacheUrl: String? = System.getenv("CACHE_URL")?.takeIf { it.isNotBlank() },
     val cachePassword: String? = System.getenv("CACHE_PASSWORD")?.takeIf { it.isNotEmpty() },
+    /** Zentraler Bildspeicher (S3-kompatibel, z. B. MinIO): S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, optional S3_REGION; MEDIA_PUBLIC_URL = Adresse, unter der Nutzer die Bilder direkt laden. */
+    val s3Endpoint: String? = System.getenv("S3_ENDPOINT")?.takeIf { it.isNotBlank() },
+    val s3Bucket: String? = System.getenv("S3_BUCKET")?.takeIf { it.isNotBlank() },
+    val s3AccessKey: String? = System.getenv("S3_ACCESS_KEY")?.takeIf { it.isNotBlank() },
+    val s3SecretKey: String? = System.getenv("S3_SECRET_KEY")?.takeIf { it.isNotBlank() },
+    val s3Region: String = System.getenv("S3_REGION")?.takeIf { it.isNotBlank() } ?: "us-east-1",
+    val mediaPublicUrl: String? = System.getenv("MEDIA_PUBLIC_URL")?.takeIf { it.isNotBlank() },
+    /** Öffentliche Adresse der Anwendung (https://…): Basis der Links in E-Mails ("Passwort vergessen"). */
+    val publicUrl: String? = System.getenv("PUBLIC_URL")?.takeIf { it.isNotBlank() },
 )
 
 fun main() {
@@ -129,14 +139,24 @@ fun main() {
     val verification = if (System.getenv("VERIFY") == "off") null else buildVerification(store, repo)
     verification?.start()
 
-    val admin = ProductAdmin(store, config.reportThreshold)
+    // Zentraler Bildspeicher: Fotos werden einmal von der Quelle geholt und danach nur noch von dort ausgeliefert
+    val objects: ObjectStore? = if (config.s3Endpoint != null && config.s3Bucket != null && config.s3AccessKey != null && config.s3SecretKey != null && config.mediaPublicUrl != null) {
+        val client = S3Client(config.s3Endpoint, config.s3Bucket, config.s3AccessKey, config.s3SecretKey, config.s3Region)
+        runCatching { runBlocking { client.ensureBucket(publicRead = true) } }.onFailure { println("WARNUNG: Bildspeicher-Bucket konnte nicht vorbereitet werden: ${it.message}") }
+        store.mirrorOnly = true
+        S3ObjectStore(client, config.mediaPublicUrl).also {
+            ImageMirror(store, it, SafeImageFetcher(), onChange = { repo.reapplyStore() }).start(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO))
+            println("Bildspeicher: ${config.s3Endpoint}/${config.s3Bucket} (öffentlich über ${config.mediaPublicUrl})")
+        }
+    } else null
+    val admin = ProductAdmin(store, config.reportThreshold, objects)
     if (config.adminEmails.isEmpty()) println("Admin-Panel gesperrt: ADMIN_EMAILS nicht gesetzt") else println("Admin-Panel: /admin (${config.adminEmails.size} Admin-Konto/-Konten)")
     embeddedServer(Netty, configure = {
         connector { port = config.port; host = config.host }
         // Schutz vor langsamen/übergroßen Anfragen (Slowloris, riesige Header)
         requestReadTimeoutSeconds = 30; responseWriteTimeoutSeconds = 60
         maxInitialLineLength = 4096; maxHeaderSize = 16 * 1024
-    }, module = { module(config, repo, db, store, admin, verification, cache) }).start(wait = true)
+    }, module = { module(config, repo, db, store, admin, verification, cache, MailFactory.fromEnv()) }).start(wait = true)
 }
 
 /** Datenbankdatei nur für den Server-Benutzer lesbar machen (enthält Passwort-Hashes, E-Mail-Adressen). */
@@ -149,12 +169,19 @@ private const val AUDIENCE = "veganmarket-app"
 private val bcryptPermits = Semaphore(4) // bcrypt ist absichtlich teuer: parallele Hashes begrenzen (CPU-DoS)
 private val DUMMY_HASH: String by lazy { BCrypt.withDefaults().hashToString(12, "dummy-password-for-timing".toCharArray()) }
 
-private suspend fun hashPassword(pw: String): String = bcryptPermits.withPermit { withContext(Dispatchers.Default) { BCrypt.withDefaults().hashToString(12, pw.toCharArray()) } }
-private suspend fun verifyPassword(pw: String, hash: String): Boolean =
+internal suspend fun hashPassword(pw: String): String = bcryptPermits.withPermit { withContext(Dispatchers.Default) { BCrypt.withDefaults().hashToString(12, pw.toCharArray()) } }
+internal suspend fun verifyPassword(pw: String, hash: String): Boolean =
     bcryptPermits.withPermit { withContext(Dispatchers.Default) { BCrypt.verifyer().verify(pw.toCharArray(), hash).verified } }
 
 /** Legt fehlende Admin-Konten mit ADMIN_INITIAL_PASSWORD an. Admin-Adressen lassen sich öffentlich nicht registrieren (sonst könnte jemand sie vor dem Admin belegen). */
 fun bootstrapAdmins(db: Db, config: ServerConfig) {
+    // Notfall (alle Wiederherstellungsschlüssel verloren): Wer den Server betreibt, kann die 2FA eines Admins einmalig zurücksetzen.
+    // ADMIN_RESET_2FA=<adresse> setzen, starten, anmelden, 2FA neu einrichten – danach die Variable entfernen.
+    System.getenv("ADMIN_RESET_2FA")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { email ->
+        val u = if (email in config.adminEmails) db.findUser(email) else null
+        if (u == null) println("ADMIN_RESET_2FA: $email ist kein Admin-Konto – nichts getan.")
+        else { db.disableTotp(u.id); db.bumpTokenVersion(u.id); println("WARNUNG: 2FA für Admin-Konto $email wurde per ADMIN_RESET_2FA zurückgesetzt. Beim nächsten Login neu einrichten und die Variable entfernen!") }
+    }
     val pw = config.adminInitialPassword ?: return
     PasswordPolicy.validate(pw)?.let { println("FEHLER: ADMIN_INITIAL_PASSWORD ungültig ($it) – Admin-Konten nicht angelegt."); return }
     for (email in config.adminEmails) if (db.findUser(email) == null) {
@@ -180,7 +207,7 @@ fun buildVerification(store: ProductStore, repo: OfferRepository): VerificationS
     return VerificationService(store, verifier, EvidenceChecker(fetcher), repo::reapplyStore, intervalMs = 3_600_000L / perHour)
 }
 
-fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, store: ProductStore? = null, admin: ProductAdmin? = null, verification: VerificationService? = null, cache: Cache = MemoryCache()) {
+fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, store: ProductStore? = null, admin: ProductAdmin? = null, verification: VerificationService? = null, cache: Cache = MemoryCache(), mailer: Mailer? = null) {
     monitor.subscribe(io.ktor.server.application.ApplicationStopped) { cache.close() }
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
     // Sicherheits-Header für alle Antworten
@@ -226,9 +253,19 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
         }
     }
 
-    fun token(userId: Long, version: Int = db.tokenVersion(userId) ?: 0): String = JWT.create().withIssuer(ISSUER).withAudience(AUDIENCE)
-        .withSubject(userId.toString()).withClaim("tv", version).withIssuedAt(Date())
+    /** [mfa]: Sitzung wurde mit einem zweiten Faktor bestätigt (Admin-API verlangt das). */
+    fun token(userId: Long, version: Int = db.tokenVersion(userId) ?: 0, mfa: Boolean = false): String = JWT.create().withIssuer(ISSUER).withAudience(AUDIENCE)
+        .withSubject(userId.toString()).withClaim("tv", version).withClaim("mfa", mfa).withIssuedAt(Date())
         .withExpiresAt(Date(System.currentTimeMillis() + 14L * 24 * 3600 * 1000)).sign(algorithm)
+
+    // Zwischen-Token nach korrektem Passwort, solange der zweite Faktor aussteht: 5 Minuten, eigene Zielgruppe (kein Zugriff auf die API)
+    fun mfaToken(userId: Long, version: Int): String = JWT.create().withIssuer(ISSUER).withAudience(MFA_AUDIENCE)
+        .withSubject(userId.toString()).withClaim("tv", version).withIssuedAt(Date()).withExpiresAt(Date(System.currentTimeMillis() + 5 * 60_000)).sign(algorithm)
+    val mfaVerifier = JWT.require(algorithm).withIssuer(ISSUER).withAudience(MFA_AUDIENCE).build()
+    val authCtx = AuthContext(db, config, mailer, cache, config.jwtSecret, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+        issueToken = { u, v, m -> token(u, v, m) }, issueMfaToken = ::mfaToken,
+        readMfaToken = { t -> runCatching { mfaVerifier.verify(t) }.getOrNull() },
+        hashPassword = ::hashPassword, verifyPassword = ::verifyPassword)
 
     val lim = config.limits
     // Mit geteiltem Cache (DragonflyDB/Valkey/Redis) gelten alle Grenzen über alle Instanzen hinweg, sonst je Prozess
@@ -390,8 +427,11 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                         return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Wrong email or password", "bad_credentials"))
                     }
                     loginEmailFailures.reset(email)
-                    call.respond(AuthResponse(token(user!!.id), email))
+                    // Konto mit 2FA: noch kein Zugriffs-Token, erst nach dem zweiten Faktor (POST /api/auth/mfa)
+                    if (db.totp(user!!.id)?.enabled == true) return@post call.respond(AuthResponse("", email, mfaRequired = true, mfaToken = mfaToken(user.id, db.tokenVersion(user.id) ?: 0)))
+                    call.respond(AuthResponse(token(user.id), email))
                 }
+                authExtraRoutes(authCtx, { it.clientIp(config.trustProxy) }) { c, s -> c.tooMany(s) }
             }
 
             // Nur eingeloggt: Persistenz
@@ -416,6 +456,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 if (admin != null && store != null) adminRoutes(db, config.adminEmails, admin, repo, store, verification, cache)
 
                 route("/me") {
+                    twoFactorRoutes(authCtx) { c, s -> c.tooMany(s) }
                     get("/profile") { call.respond(mapOf("email" to (db.userEmail(call.uid()) ?: ""))) }
                     get("/settings") { call.respond(db.settings(call.uid())) }
                     put("/settings") { db.saveSettings(call.uid(), call.receive<UserSettings>()); call.respond(HttpStatusCode.NoContent) }
@@ -433,7 +474,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                             return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse(if (code == "password_short") "Password must be at least ${PasswordPolicy.MIN_CHARS} characters" else "Password is too long", code))
                         }
                         val version = db.setPassword(uid, hashPassword(r.newPassword))
-                        call.respond(AuthResponse(token(uid, version), email)) // neues Token für dieses Gerät, alle alten sind ungültig
+                        call.respond(AuthResponse(token(uid, version, call.principal<JWTPrincipal>()!!.payload.getClaim("mfa").asBoolean() == true), email)) // neues Token für dieses Gerät, alle alten sind ungültig
                     }
                     post("/logout-all") { db.bumpTokenVersion(call.uid()); call.respond(HttpStatusCode.NoContent) }
                     delete {
