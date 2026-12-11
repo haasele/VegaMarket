@@ -36,6 +36,11 @@ class OfferRepository(
     var offers: List<Offer> = emptyList()
         private set
 
+    /** Prüfsumme der ausgelieferten Angebote: Teil der Cache-Schlüssel, ändert sich bei jeder inhaltlichen Änderung (auch zwischen Instanzen vergleichbar). */
+    @Volatile
+    var version: Int = 0
+        private set
+
     /** Klassifiziert, aber ohne Datenbankstand: Basis, aus der [publish] bei jeder Änderung neu ableitet (z. B. nach Admin-Edit). */
     @Volatile
     private var classified: List<Pair<Offer, Corroboration.Outcome?>> = emptyList()
@@ -86,6 +91,7 @@ class OfferRepository(
     private fun publish() {
         val st = store
         offers = if (st == null) classified.map { it.first } else classified.mapNotNull { (o, corr) -> st.ingest(o, corr) }
+        version = offers.hashCode()
     }
 
     /** Nach Änderungen in der Produktdatenbank aufrufen (Prüfdienst, Admin-Panel). */

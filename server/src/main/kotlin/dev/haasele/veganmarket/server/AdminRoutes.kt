@@ -1,6 +1,7 @@
 package dev.haasele.veganmarket.server
 
 import dev.haasele.veganmarket.shared.*
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.call
 import io.ktor.server.application.ApplicationCall
@@ -29,7 +30,7 @@ fun ApplicationCall.adminEmail(db: Db, admins: Set<String>): String? {
  * bewusst nur per Konfiguration, nie per Datenbankfeld oder Anfrage.
  */
 fun Route.adminRoutes(
-    db: Db, admins: Set<String>, admin: ProductAdmin, repo: OfferRepository, store: ProductStore, verification: VerificationService?,
+    db: Db, admins: Set<String>, admin: ProductAdmin, repo: OfferRepository, store: ProductStore, verification: VerificationService?, cache: Cache,
 ) {
     route("/admin") {
         // Jede Admin-Route: nur Admins, sonst 403
@@ -39,6 +40,11 @@ fun Route.adminRoutes(
             } else if (call.adminEmail(db, admins) == null) { // angemeldet, aber kein Admin
                 call.respond(HttpStatusCode.Forbidden, ErrorResponse("Administrator access required", "forbidden")); finish()
             }
+        }
+        // Jede Admin-Änderung erhöht die "Admin-Version" im Cache: Produkt-/Bild-Antworten werden dadurch sofort neu gebaut
+        // (nach der Admin-Prüfung registriert, läuft also nur für angemeldete Admins)
+        intercept(io.ktor.server.application.ApplicationCallPipeline.Call) {
+            if (call.request.local.method != HttpMethod.Get) { try { proceed() } finally { cache.incr("epoch:admin", 3650L * 24 * 3600_000) } }
         }
         fun ApplicationCall.who() = adminEmail(db, admins)!!
         fun ApplicationCall.lang() = if (request.queryParameters["lang"] == "de") Lang.DE else Lang.EN

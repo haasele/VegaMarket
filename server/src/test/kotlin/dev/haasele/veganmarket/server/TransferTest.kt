@@ -14,9 +14,9 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class TransferTest {
-    @Test fun codeIsSixDigitsOneShotAndExpires() {
+    @Test fun codeIsSixDigitsOneShotAndExpires() = runBlocking {
         var t = 0L
-        val s = TransferStore(ttlMs = 300_000, now = { t })
+        val s = TransferStore(MemoryCache(now = { t }), ttlMs = 300_000)
         val code = assertNotNull(s.put(listOf(TransferItem("Milch"), TransferItem("Brot", true))))
         assertTrue(Regex("\\d{6}").matches(code))
         t = 299_000
@@ -26,8 +26,8 @@ class TransferTest {
         assertNull(s.take(c2), "nach 5 Minuten abgelaufen")
     }
 
-    @Test fun rejectsBadInput() {
-        val s = TransferStore()
+    @Test fun rejectsBadInput() = runBlocking {
+        val s = TransferStore(MemoryCache())
         assertNull(s.put(emptyList()))
         assertNull(s.put(listOf(TransferItem(" "))))
         assertNull(s.put(List(TransferStore.MAX_ITEMS + 1) { TransferItem("a") }))

@@ -89,6 +89,9 @@ class ServerConfig(
     /** Verzeichnis mit dem Web-App-Build (`:composeApp:wasmJsBrowserDistribution`), wird unter / ausgeliefert. */
     val webDir: String? = System.getenv("WEB_DIR")?.takeIf { it.isNotBlank() },
     val limits: RateLimits = RateLimits(),
+    /** Redis-kompatibler Cache (DragonflyDB, Valkey, KeyDB, Redis): redis://host:6379 oder rediss://host:6379 (TLS). Leer = lokaler Speicher. */
+    val cacheUrl: String? = System.getenv("CACHE_URL")?.takeIf { it.isNotBlank() },
+    val cachePassword: String? = System.getenv("CACHE_PASSWORD")?.takeIf { it.isNotEmpty() },
 )
 
 fun main() {
@@ -113,6 +116,7 @@ fun main() {
         local != null -> LocalImageResolver(local).also { println("Bildsuche: lokaler Katalog (${local.count()} Produkte)") }
         else -> OpenFoodFactsImageResolver().also { println("Bildsuche: Online-API (lokalen Katalog mit :server:importOff anlegen)") }
     }
+    val cache = CacheFactory.create(config.cacheUrl, config.cachePassword)
     val db = Db(config.dbUrl)
     restrictDbFilePermissions(config.dbUrl)
     bootstrapAdmins(db, config)
@@ -131,7 +135,7 @@ fun main() {
         // Schutz vor langsamen/übergroßen Anfragen (Slowloris, riesige Header)
         requestReadTimeoutSeconds = 30; responseWriteTimeoutSeconds = 60
         maxInitialLineLength = 4096; maxHeaderSize = 16 * 1024
-    }, module = { module(config, repo, db, store, admin, verification) }).start(wait = true)
+    }, module = { module(config, repo, db, store, admin, verification, cache) }).start(wait = true)
 }
 
 /** Datenbankdatei nur für den Server-Benutzer lesbar machen (enthält Passwort-Hashes, E-Mail-Adressen). */
@@ -175,7 +179,8 @@ fun buildVerification(store: ProductStore, repo: OfferRepository): VerificationS
     return VerificationService(store, verifier, EvidenceChecker(fetcher), repo::reapplyStore, intervalMs = 3_600_000L / perHour)
 }
 
-fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, store: ProductStore? = null, admin: ProductAdmin? = null, verification: VerificationService? = null) {
+fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, store: ProductStore? = null, admin: ProductAdmin? = null, verification: VerificationService? = null, cache: Cache = MemoryCache()) {
+    monitor.subscribe(io.ktor.server.application.ApplicationStopped) { cache.close() }
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) }
     // Sicherheits-Header für alle Antworten
     install(DefaultHeaders) {
@@ -223,15 +228,19 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
         .withExpiresAt(Date(System.currentTimeMillis() + 14L * 24 * 3600 * 1000)).sign(algorithm)
 
     val lim = config.limits
-    val apiLimiter = RateLimiter(lim.apiPerIpPerMinute, 60_000)
-    val loginIpFailures = RateLimiter(lim.loginFailuresPerIp, lim.loginFailuresPerIpWindowMs)
-    val loginEmailFailures = RateLimiter(lim.loginFailuresPerEmail, lim.loginFailuresPerEmailWindowMs)
-    val registerLimiter = RateLimiter(lim.registrationsPerIpPerHour, 3_600_000)
-    val passwordLimiter = RateLimiter(lim.passwordChangesPerHour, 3_600_000)
-    val transfers = TransferStore()
-    val transferCreateLimiter = RateLimiter(10, 3_600_000)
-    val transferPickupLimiter = RateLimiter(10, 60_000)       // je IP
-    val transferGlobalMisses = RateLimiter(300, 60_000)        // alle Fehlversuche zusammen: bremst verteiltes Raten
+    // Mit geteiltem Cache (DragonflyDB/Valkey/Redis) gelten alle Grenzen über alle Instanzen hinweg, sonst je Prozess
+    val apiLimiter = makeLimiter(cache, "api", lim.apiPerIpPerMinute, 60_000)
+    val loginIpFailures = makeLimiter(cache, "login-ip", lim.loginFailuresPerIp, lim.loginFailuresPerIpWindowMs)
+    val loginEmailFailures = makeLimiter(cache, "login-mail", lim.loginFailuresPerEmail, lim.loginFailuresPerEmailWindowMs)
+    val registerLimiter = makeLimiter(cache, "register", lim.registrationsPerIpPerHour, 3_600_000)
+    val passwordLimiter = makeLimiter(cache, "password", lim.passwordChangesPerHour, 3_600_000)
+    val transfers = TransferStore(cache)
+    val transferCreateLimiter = makeLimiter(cache, "transfer-new", 10, 3_600_000)
+    val transferPickupLimiter = makeLimiter(cache, "transfer-get", 10, 60_000)       // je IP
+    val transferGlobalMisses = makeLimiter(cache, "transfer-miss", 300, 60_000)        // alle Fehlversuche zusammen: bremst verteiltes Raten
+    val apiJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    /** Zählt hoch, sobald ein Admin etwas ändert: Teil der Cache-Schlüssel, so ist nach einer Änderung nichts Veraltetes mehr im Cache. */
+    suspend fun epoch() = cache.count("epoch:admin")
     suspend fun io.ktor.server.application.ApplicationCall.tooMany(retryAfter: Long) {
         response.header("Retry-After", retryAfter.toString())
         respond(HttpStatusCode.TooManyRequests, ErrorResponse("Too many requests, please wait", "too_many_requests"))
@@ -265,7 +274,13 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
         // Hochgeladene Produktbilder (öffentlich, unveränderlich, kein Ausführen: nosniff + Sandbox-CSP)
         admin?.let { adm ->
             get("/media/{hash}") {
-                val m = adm.media(call.parameters["hash"].orEmpty()) ?: return@get call.respond(HttpStatusCode.NotFound)
+                val hash = call.parameters["hash"].orEmpty()
+                if (!Regex("[0-9a-f]{64}").matches(hash)) return@get call.respond(HttpStatusCode.NotFound)
+                // Cache: Bilder aus der Datenbank sind schwer; Schlüssel enthält die Admin-Version (Löschen/Austauschen wirkt sofort)
+                val ck = "media:${epoch()}:$hash"
+                val m = cache.get(ck)?.let { b -> val tl = b[0].toInt(); b.copyOfRange(1, 1 + tl).toString(Charsets.US_ASCII) to b.copyOfRange(1 + tl, b.size) }
+                    ?: adm.media(hash)?.also { (type, data) -> val t = type.toByteArray(Charsets.US_ASCII); cache.set(ck, byteArrayOf(t.size.toByte()) + t + data, 3_600_000) }
+                    ?: return@get call.respond(HttpStatusCode.NotFound)
                 call.response.header("Cache-Control", "public, max-age=31536000, immutable")
                 call.response.header("X-Content-Type-Options", "nosniff")
                 call.response.header("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -304,8 +319,17 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
 
             // Öffentlich: Produktdetails mit Prüfstatus je Feld und Preis-Historie
             get("/products/{id}") {
-                val d = call.parameters["id"]?.toLongOrNull()?.takeIf { admin?.isArchived(it) != true }?.let { store?.detail(it) }
-                if (d == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("Product not found", "product_not_found")) else call.respond(d)
+                val id = call.parameters["id"]?.toLongOrNull()
+                val ck = id?.let { "product:${epoch()}:$it" }
+                val cached = ck?.let { cache.get(it) }
+                if (cached != null) return@get call.respondBytes(cached, ContentType.Application.Json)
+                val d = id?.takeIf { admin?.isArchived(it) != true }?.let { store?.detail(it) }
+                if (d == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("Product not found", "product_not_found"))
+                else {
+                    val bytes = apiJson.encodeToString(ProductDetail.serializer(), d).toByteArray()
+                    cache.set(ck!!, bytes, 20_000) // kurz: KI-Prüfung/Import ändern Produkte ohne Admin-Aktion
+                    call.respondBytes(bytes, ContentType.Application.Json)
+                }
             }
 
             // Öffentlich: Gäste sehen Angebote und können Modi nutzen, aber nichts speichern.
@@ -316,11 +340,17 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 val retailers = q["retailers"]?.take(200)?.split(',')?.mapNotNull { runCatching { Retailer.valueOf(it) }.getOrNull() }?.toSet().orEmpty()
                 val search = q["q"]?.trim()?.take(100)?.lowercase().orEmpty()
 
+                // Antworten für gleiche Filter 60 s teilen; der Schlüssel enthält die Prüfsumme der Angebote (ändert sich bei jeder Änderung)
+                val canonical = "${repo.version}|${repo.generatedAt}|$mode|$unclear|${retailers.map { it.name }.sorted()}|$search"
+                val ck = "offers:" + java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()).joinToString("") { "%02x".format(it) }
+                cache.get(ck)?.let { return@get call.respondBytes(it, ContentType.Application.Json) }
                 var list = repo.offers
                 if (retailers.isNotEmpty()) list = list.filter { it.retailer in retailers }
                 if (search.isNotEmpty()) list = list.filter { search in it.title.lowercase() || search in (it.brand ?: "").lowercase() }
                 val (visible, hidden) = ModeFilter.apply(list, mode, unclear)
-                call.respond(OffersResponse(visible, hidden, repo.generatedAt))
+                val bytes = apiJson.encodeToString(OffersResponse.serializer(), OffersResponse(visible, hidden, repo.generatedAt)).toByteArray()
+                cache.set(ck, bytes, 60_000)
+                call.respondBytes(bytes, ContentType.Application.Json)
             }
 
             route("/auth") {
@@ -377,7 +407,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 }
 
                 // Admin-API (nur Konten aus ADMIN_EMAILS)
-                if (admin != null && store != null) adminRoutes(db, config.adminEmails, admin, repo, store, verification)
+                if (admin != null && store != null) adminRoutes(db, config.adminEmails, admin, repo, store, verification, cache)
 
                 route("/me") {
                     get("/profile") { call.respond(mapOf("email" to (db.userEmail(call.uid()) ?: ""))) }

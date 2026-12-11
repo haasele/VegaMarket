@@ -27,6 +27,7 @@ dependencies {
     implementation(libs.exposed.jdbc)
     implementation(libs.sqlite.jdbc)
     implementation(libs.bcrypt)
+    implementation(libs.lettuce) // Redis-Protokoll-Client: Valkey, DragonflyDB, Redis, KeyDB
     implementation(libs.okhttp) // Seitenabruf mit Prüfung der tatsächlich verbundenen IP (SSRF-Schutz)
     implementation(libs.logback)
 

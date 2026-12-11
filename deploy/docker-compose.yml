@@ -7,10 +7,21 @@ services:
     env_file: .env
     volumes: ["appdata:/data"]
     expose: ["8081"]            # nur intern; von außen ist nur Caddy erreichbar
+    depends_on: [cache]
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
+  # Cache + gemeinsame Rate-Limits + Übergabecodes. DragonflyDB: Redis-kompatibel, mehrkernig und speichersparsamer als Redis.
+  # Alternative ohne Lizenzvorbehalt: Valkey – image: valkey/valkey:8, command: ["valkey-server", "--requirepass", "${CACHE_PASSWORD}", "--maxmemory", "512mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+  cache:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest   # für den Betrieb auf eine feste Version pinnen
+    restart: unless-stopped
+    command: ["dragonfly", "--requirepass=${CACHE_PASSWORD}", "--maxmemory=512mb", "--cache_mode=true", "--bind=0.0.0.0", "--dbfilename="]
+    expose: ["6379"]            # nur im Compose-Netz, nie veröffentlichen
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    ulimits: { memlock: -1 }
   caddy:
     image: caddy:2
     restart: unless-stopped
