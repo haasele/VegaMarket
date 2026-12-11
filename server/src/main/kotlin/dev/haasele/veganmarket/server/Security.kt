@@ -49,8 +49,25 @@ class RateLimiter(private val limit: Int, private val windowMs: Long, private va
 
 /** IP des Clients. Hinter einem Reverse-Proxy (TRUST_PROXY=true) zählt der letzte X-Forwarded-For-Eintrag (vom Proxy angehängt), sonst die Verbindung. */
 fun ApplicationCall.clientIp(trustProxy: Boolean): String {
-    if (trustProxy) request.headers["X-Forwarded-For"]?.split(',')?.lastOrNull()?.trim()?.takeIf { it.isNotEmpty() && it.length <= 64 }?.let { return it }
-    return request.origin.remoteAddress
+    if (trustProxy) request.headers["X-Forwarded-For"]?.split(',')?.lastOrNull()?.trim()?.takeIf { it.isNotEmpty() && it.length <= 64 }?.let { return rateKey(it) }
+    return rateKey(request.origin.remoteAddress)
+}
+
+/**
+ * Schlüssel für Rate-Limits: IPv4 unverändert, IPv6 auf das /64-Präfix gekürzt (ein Anschluss bekommt meist ein ganzes /64 –
+ * sonst könnte ein Angreifer mit Milliarden Adressen jedes Limit umgehen).
+ */
+fun rateKey(ip: String): String {
+    if (':' !in ip) return ip
+    val groups = ip.substringBefore('%').lowercase()
+    // IPv4-in-IPv6 (::ffff:1.2.3.4) wie IPv4 behandeln
+    Regex("^(?:::ffff:|::)(\\d+\\.\\d+\\.\\d+\\.\\d+)$").find(groups)?.let { return it.groupValues[1] }
+    val parts = groups.split("::")
+    val head = parts[0].split(':').filter { it.isNotEmpty() }
+    val tail = if (parts.size > 1) parts[1].split(':').filter { it.isNotEmpty() } else emptyList()
+    val full = if (parts.size > 1) head + List((8 - head.size - tail.size).coerceAtLeast(0)) { "0" } + tail else head
+    if (full.size != 8) return ip // ungewöhnliches Format: unverändert lassen
+    return full.take(4).joinToString(":") { it.trimStart('0').ifEmpty { "0" } } + "::/64"
 }
 
 object PasswordPolicy {
@@ -129,5 +146,11 @@ object ConfigCheck {
         if (config.adminEmails.isEmpty()) add("ADMIN_EMAILS ist leer: das Admin-Panel ist gesperrt.")
         if (!config.trustProxy) add("TRUST_PROXY=false: Rate-Limits zählen die Verbindungs-IP. Hinter einem Reverse-Proxy TRUST_PROXY=true setzen, sonst teilen sich alle Nutzer ein Limit.")
         if (config.corsOrigins.any { it.contains("localhost") }) add("CORS_ORIGINS enthält localhost (nur für Entwicklung).")
+        config.cacheUrl?.let { url ->
+            val host = Regex("^rediss?://(?:[^@/]*@)?([^:/]+)").find(url)?.groupValues?.get(1).orEmpty()
+            val local = host == "localhost" || host.startsWith("127.") || host == "::1" || !host.contains('.')  // Compose-/Cluster-Namen ("cache") gelten als intern
+            if (config.cachePassword == null && !url.contains("@")) add("CACHE_URL ohne Passwort (CACHE_PASSWORD): der Cache enthält Rate-Limit-Zähler und Übergabecodes und darf nie ohne Authentifizierung erreichbar sein.")
+            if (url.startsWith("redis://") && !local) add("CACHE_URL nutzt unverschlüsseltes redis:// zu einem externen Host – rediss:// (TLS) verwenden oder nur im privaten Netz betreiben.")
+        }
     }
 }

@@ -4,3 +4,9 @@ build/
 .idea/
 local.properties
 .kotlin/
+# Geheimnisse und lokale Betriebsdaten nie einchecken
+.env
+deploy/.env
+*.jks
+*.keystore
+*.p12

@@ -34,7 +34,7 @@ Nicht getestet: Laufzeitverhalten auf einem Gerät; kein Zertifikats-Pinning (be
 - **KI-Prüfung**: Eine gezielt präparierte Webseite kann ein Modell beeinflussen. Gegenmaßnahmen mindern das Risiko, schließen es nicht aus. Für sicherheitskritische Aussagen („nur vegan“) zusätzlich Siegel/Zutatenanalyse (Gegenprüfung ohne KI) und die Admin-Prüfung nutzen.
 - **E-Mail-Adressen sind unbestätigt** (kein Mailversand). Konten sind Wegwerf-fähig; Missbrauch wird nur durch die Limits gebremst. Für öffentlichen Betrieb E-Mail-Bestätigung und Passwort-Reset ergänzen.
 - **Token im Browser (localStorage)**: bei einer XSS-Lücke auslesbar. Die App ist ein Canvas ohne HTML-Einbettung von Nutzerinhalten, und die CSP verbietet Fremdskripte; ein HttpOnly-Cookie wäre die Alternative (erfordert CSRF-Schutz).
-- **Rate-Limits im Speicher**: gelten je Server-Instanz. Bei mehreren Instanzen den Zähler teilen (z. B. Redis) oder am Proxy limitieren.
+- **Rate-Limits**: Ohne `CACHE_URL` gelten sie je Server-Instanz. Mit einem Redis-kompatiblen Cache (DragonflyDB/Valkey/Redis) gelten sie über alle Instanzen. Fällt der Cache aus, rechnet jede Instanz lokal weiter (kein Ausfall, nur Limits je Instanz).
 - **SQLite-JDBC bleibt bei 3.49.1.0**: neuere Versionen erzeugen mit Exposed 0.61 ungültiges SQL. Ein Upgrade auf Exposed 1.x ist der saubere Weg.
 - **Abhängigkeitsscan**: nicht durchgeführt (keine Schwachstellen-Datenbank erreichbar). Regelmäßig `gradle dependencyUpdates`/OWASP Dependency-Check oder GitHub Dependabot laufen lassen.
 - **Ausgehender Proxy**: Läuft der Server hinter einem HTTP-Proxy für ausgehende Verbindungen, löst der Proxy Namen auf; er muss dann selbst private Ziele sperren.
@@ -52,3 +52,30 @@ Nicht getestet: Laufzeitverhalten auf einem Gerät; kein Zertifikats-Pinning (be
 - Nur Admins (`POST /api/admin/products/{id}/images/upload`), Rohdaten im Body, max. 3 MB (Content-Length-Prüfung + gedeckeltes Lesen, auch bei chunked).
 - Das Format wird an den Dateianfangs-Bytes erkannt (PNG, JPEG, WebP, GIF); der vom Client gemeldete Typ zählt nicht. SVG wird bewusst abgelehnt (könnte Skripte enthalten).
 - Gespeichert wird inhaltsadressiert (SHA-256) in der Datenbank und unter `/media/<hash>` ausgeliefert: `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, unveränderlich gecacht. Beim Löschen des letzten Verweises wird die Datei entfernt.
+
+
+## Zweite Prüfung vor dem Internet-Betrieb (Cache, Upload, Handy-Übergabe, Deployment)
+
+Geprüft wurden die seit der ersten Prüfung hinzugekommenen Teile sowie das Deployment; zusätzlich ein aktiver Test gegen den laufenden Server (Pfad-Traversal, gefälschte/„alg=none“-Tokens, fremde Einträge ändern, normaler Nutzer an der Admin-API, Injection-artige Eingaben, Übergröße, falsche Content-Types, CORS, Header, Login-Brute-Force, X-Forwarded-For-Fälschung). Ergebnis: keine ausnutzbare Lücke in den Kernpfaden; folgende Schwächen wurden gefunden und behoben.
+
+| # | Befund | Schwere | Behebung |
+|---|---|---|---|
+| 17 | Admin-Rechte mit einem normalen 14-Tage-Token: ein gestohlenes Token hätte tagelang die Verwaltung geöffnet | hoch | Admin-API verlangt eine Anmeldung der letzten 12 Stunden (`iat`), sonst 401 und Neuanmeldung |
+| 18 | Rate-Limits je IPv6-Adresse: Mit einem /64 (Standard-Anschluss) lässt sich jedes Limit durch Adresswechsel umgehen | hoch | Limit-Schlüssel nutzt bei IPv6 das /64-Präfix |
+| 19 | Cache-Flutung: beliebige Suchbegriffe hätten den (geteilten) Cache füllen und dabei Rate-Limit-Zähler verdrängen können | mittel | Nur Abfragen ohne Freitext werden gecacht; alle Einträge haben ein Ablaufdatum und der Speicher ist begrenzt (MemoryCache 128 MB / `--maxmemory`) |
+| 20 | Falscher `Content-Type` führte zu HTTP 500 (Stacktrace im Log) | niedrig | 415 mit Fehlercode |
+| 21 | Server-Header verriet Framework und Version | niedrig | neutraler Wert (Caddy entfernt ihn zusätzlich) |
+| 22 | `.env` und Schlüsseldateien nicht in `.gitignore` (Gefahr, Geheimnisse einzuchecken) | mittel | ergänzt (`.env`, `deploy/.env`, `*.jks`, `*.keystore`, `*.p12`) |
+| 23 | Reverse-Proxy ohne Body-Limit/Timeouts, Verwaltung für alle Adressen erreichbar | mittel | `Caddyfile`: `max_size 4MB`, Timeouts, optional `ADMIN_ALLOW` (IP-Liste) für `/admin` und `/api/admin` |
+| 24 | Cache ohne Passwort/unverschlüsselt im externen Netz wäre unbemerkt möglich | mittel | Startwarnung (`ConfigCheck`), Compose-Dienst mit Passwort, nicht veröffentlicht |
+| 25 | Fehlgeschlagene Anmeldungen wurden nirgends protokolliert | niedrig | Sicherheits-Log (IP, maskiertes Konto) – für Fail2ban/Alarmierung auswertbar |
+
+Geprüft und ohne Befund: Pfad-Traversal und Dotfiles (liefern nur die App-Startseite), SQL-Injection (alles parametrisiert), Zugriff auf fremde Listen/Favoriten (404, keine Änderung), „alg=none“/Fremd-Signatur (401), Admin-Registrierung (reserviert), Bild-Upload (nur Admin, Magic-Bytes, 3 MB, SVG abgelehnt, `nosniff` + Sandbox-CSP), Übergabecodes (6 Ziffern, 5 Minuten, einmalig, je IP und global gebremst: höchstens etwa 1500 Versuche pro Code-Lebensdauer bei 1 Mio. Möglichkeiten, Inhalt ist nur eine Einkaufsliste), CORS (fremde Origin wird abgelehnt), Netty 4.2.20 / Ktor 3.6.2 / Lettuce 6.5.5 (keine bekannten offenen Lücken zum Stand der Prüfung; **kein automatischer Abhängigkeitsscan möglich**).
+
+### Offene Punkte (bewusst nicht umgesetzt – bitte vor Livegang entscheiden)
+- **Kein 2FA für das Admin-Konto.** Wer das Passwort kennt, ist Admin. Empfehlung: starkes Passwort + `ADMIN_ALLOW` auf eigene IPs/VPN beschränken; TOTP wäre der nächste Schritt.
+- **Keine E-Mail-Bestätigung, kein Passwort-Reset.** Vergessenes Passwort = Konto verloren; Wegwerf-Konten sind möglich (nur durch Limits gebremst).
+- **Konto-Sperre per Fremdeingabe**: Wer 8-mal ein falsches Passwort für eine fremde Adresse sendet, sperrt dieses Konto für 15 Minuten (Preis des Brute-Force-Schutzes).
+- **Datenschutz bei Produktfotos**: Die Apps laden Bilder direkt von Open Food Facts bzw. von Admin-gesetzten Adressen – deren Betreiber sehen die IP der Nutzer. Ein Bild-Proxy über den eigenen Server würde das schließen (und erlaubte `connect-src 'self'`).
+- **Cache bei Speicherdruck** (`--cache_mode`/`allkeys-lru`): Rate-Limit-Zähler können verdrängt werden. Bei hohem Risiko eine zweite, getrennte Instanz für Zähler verwenden. DragonflyDB ist source-available (BSL), Valkey BSD – für den eigenen Betrieb sind beide frei nutzbar.
+- **Nicht getestet**: `deploy/` (kein Docker/Caddy hier), Verhalten gegen echte DragonflyDB/Valkey-Server (getestet gegen Redis 7 – gleiches RESP-Protokoll, GETDEL und EVAL werden von beiden unterstützt), iOS, Android auf Gerät.

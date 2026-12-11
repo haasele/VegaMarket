@@ -169,4 +169,18 @@ class AdminApiTest {
         e.client.delete("/api/admin/images/${img.id}") { bearerAuth(admin) }
         assertEquals(HttpStatusCode.NotFound, e.client.get(img.url).status)
     }
+
+    @Test fun adminApiNeedsAFreshLogin() = withApp { e ->
+        val fresh = e.admin()
+        assertEquals(HttpStatusCode.OK, e.client.get("/api/admin/products") { bearerAuth(fresh) }.status)
+        // Gleiches Konto, aber Token vor 13 Stunden ausgestellt (noch gültig, aber zu alt für die Verwaltung)
+        val uid = e.db.findUser("admin@shop.de")!!.id
+        val old = com.auth0.jwt.JWT.create().withIssuer("veganmarket").withAudience("veganmarket-app").withSubject(uid.toString()).withClaim("tv", e.db.tokenVersion(uid) ?: 0)
+            .withIssuedAt(java.util.Date(System.currentTimeMillis() - 13L * 3600 * 1000)).withExpiresAt(java.util.Date(System.currentTimeMillis() + 3600_000))
+            .sign(com.auth0.jwt.algorithms.Algorithm.HMAC256("test"))
+        val r = e.client.get("/api/admin/products") { bearerAuth(old) }
+        assertEquals(HttpStatusCode.Unauthorized, r.status)
+        // Normale Nutzer-Funktionen funktionieren mit dem alten Token weiterhin
+        assertEquals(HttpStatusCode.OK, e.client.get("/api/me/profile") { bearerAuth(old) }.status)
+    }
 }

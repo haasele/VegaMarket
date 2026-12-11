@@ -98,4 +98,23 @@ class SecurityTest {
         assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(java.nio.file.Files.getPosixFilePermissions(f.toPath())))
         restrictDbFilePermissions("jdbc:sqlite::memory:"); restrictDbFilePermissions("jdbc:postgresql://x/y") // andere URLs: keine Wirkung, kein Fehler
     }
+
+    @Test fun ipv6AddressesShareOneLimitPerSlash64() {
+        assertEquals("203.0.113.9", rateKey("203.0.113.9"))
+        assertEquals("203.0.113.9", rateKey("::ffff:203.0.113.9"))
+        val a = rateKey("2001:db8:1234:5678:aaaa:bbbb:cccc:dddd")
+        assertEquals(a, rateKey("2001:0db8:1234:5678::1"))
+        assertEquals(a, rateKey("2001:DB8:1234:5678:0:0:0:ffff"))
+        assertNotEquals(a, rateKey("2001:db8:1234:5679::1"))
+        assertEquals("2001:db8:0:0::/64", rateKey("2001:db8::1"))
+    }
+
+    @Test fun cacheConfigWarnings() {
+        fun w(url: String?, pw: String? = null) = ConfigCheck.warnings(ServerConfig(jwtSecret = "x".repeat(40), cacheUrl = url, cachePassword = pw))
+        assertTrue(w("redis://cache:6379").any { it.contains("ohne Passwort") })
+        assertTrue(w("redis://cache:6379", "pw").none { it.contains("CACHE_URL") })
+        assertTrue(w("redis://cache.example.com:6379", "pw").any { it.contains("unverschlüsselt") })
+        assertTrue(w("rediss://cache.example.com:6379", "pw").none { it.contains("CACHE_URL") })
+        assertTrue(w(null).none { it.contains("CACHE_URL") })
+    }
 }

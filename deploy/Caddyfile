@@ -2,6 +2,29 @@
 # Caddy überschreibt X-Forwarded-For mit der echten Client-IP (Voraussetzung für TRUST_PROXY=true).
 {$DOMAIN} {
 	encode zstd gzip
-	reverse_proxy app:8081
-	header -Server
+
+	# Verwaltung optional auf bestimmte Adressen beschränken, z. B. ADMIN_ALLOW="203.0.113.0/24 2001:db8::/32" (Standard: alle)
+	@admin path /admin /admin/* /api/admin/*
+	@admin_denied {
+		path /admin /admin/* /api/admin/*
+		not remote_ip {$ADMIN_ALLOW:0.0.0.0/0 ::/0}
+	}
+	respond @admin_denied 404
+
+	# Größere Bodys erst gar nicht durchreichen (Admin-Bild-Upload bis 3 MB, alles andere klein)
+	request_body {
+		max_size 4MB
+	}
+
+	reverse_proxy app:8081 {
+		transport http {
+			response_header_timeout 60s
+			dial_timeout 5s
+		}
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
 }

@@ -266,4 +266,10 @@ class SecurityApiTest {
         val csp = e.client.get("/admin/").headers["Content-Security-Policy"].orEmpty()
         assertTrue("script-src 'self'" in csp && "default-src 'none'" in csp && "unsafe-inline" !in csp, csp)
     }
+
+    @Test fun wrongContentTypeIsAClientErrorAndNoVersionBanner() = withApp { e ->
+        val r = e.client.post("/api/auth/login") { contentType(ContentType.Text.Plain); setBody("x") }
+        assertEquals(HttpStatusCode.UnsupportedMediaType, r.status)
+        assertEquals("veganmarket", e.client.get("/api/health").headers["Server"])
+    }
 }

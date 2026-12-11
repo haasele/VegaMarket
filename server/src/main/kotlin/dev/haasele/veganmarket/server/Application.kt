@@ -47,6 +47,7 @@ import kotlinx.serialization.json.Json
 import java.util.Date
 
 private const val ISSUER = "veganmarket"
+private val securityLog = org.slf4j.LoggerFactory.getLogger("security")
 
 /** Datenbank-Standarddatei; eine vorhandene Datei aus der Zeit vor der Umbenennung (prospekt-kompass.db) wird einmalig übernommen. */
 internal fun defaultDbUrl(dir: java.io.File = java.io.File(".")): String {
@@ -185,6 +186,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
     // Sicherheits-Header für alle Antworten
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
+        header("Server", "veganmarket") // keine Versionsangabe des Frameworks
         header("Referrer-Policy", "no-referrer")
         header("X-Frame-Options", "DENY")
         header("Cross-Origin-Opener-Policy", "same-origin")
@@ -204,6 +206,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
         exception<AdminException> { call, e -> call.respond(HttpStatusCode.fromValue(e.status), ErrorResponse(e.code.replace('_', ' '), e.code)) }
         exception<PayloadTooLargeException> { call, _ -> call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("Request too large", "payload_too_large")) }
         // Kaputtes JSON/falsche Typen sind ein Fehler des Aufrufers (400), kein Serverfehler
+        exception<io.ktor.server.request.ContentTransformationException> { call, _ -> call.respond(HttpStatusCode.UnsupportedMediaType, ErrorResponse("Unsupported content type", "unsupported_media_type")) }
         exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ErrorResponse("Bad request", "bad_request")) }
         exception<Throwable> { call, e ->
             call.application.environment.log.error("Unbehandelter Fehler", e)
@@ -341,15 +344,17 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 val search = q["q"]?.trim()?.take(100)?.lowercase().orEmpty()
 
                 // Antworten für gleiche Filter 60 s teilen; der Schlüssel enthält die Prüfsumme der Angebote (ändert sich bei jeder Änderung)
+                // Nur Abfragen ohne Freitext cachen: sonst könnte jemand den Cache mit beliebigen Suchbegriffen fluten (und Zähler verdrängen)
+                val cacheable = search.isEmpty()
                 val canonical = "${repo.version}|${repo.generatedAt}|$mode|$unclear|${retailers.map { it.name }.sorted()}|$search"
                 val ck = "offers:" + java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()).joinToString("") { "%02x".format(it) }
-                cache.get(ck)?.let { return@get call.respondBytes(it, ContentType.Application.Json) }
+                if (cacheable) cache.get(ck)?.let { return@get call.respondBytes(it, ContentType.Application.Json) }
                 var list = repo.offers
                 if (retailers.isNotEmpty()) list = list.filter { it.retailer in retailers }
                 if (search.isNotEmpty()) list = list.filter { search in it.title.lowercase() || search in (it.brand ?: "").lowercase() }
                 val (visible, hidden) = ModeFilter.apply(list, mode, unclear)
                 val bytes = apiJson.encodeToString(OffersResponse.serializer(), OffersResponse(visible, hidden, repo.generatedAt)).toByteArray()
-                cache.set(ck, bytes, 60_000)
+                if (cacheable) cache.set(ck, bytes, 60_000)
                 call.respondBytes(bytes, ContentType.Application.Json)
             }
 
@@ -381,6 +386,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                     val ok = verifyPassword(req.password.take(256), user?.passwordHash ?: DUMMY_HASH) && user != null
                     if (!ok) {
                         loginIpFailures.tryAcquire(ip); loginEmailFailures.tryAcquire(email)
+                        securityLog.warn("Anmeldung fehlgeschlagen ip={} konto={}", ip, ProductAdmin.maskEmail(email))
                         return@post call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Wrong email or password", "bad_credentials"))
                     }
                     loginEmailFailures.reset(email)

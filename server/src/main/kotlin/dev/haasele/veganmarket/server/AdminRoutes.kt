@@ -20,6 +20,14 @@ import kotlinx.serialization.Serializable
 data class CreatedId(val id: Long)
 
 /** E-Mail des angemeldeten Nutzers, falls er laut Konfiguration Admin ist. */
+/** Admin-Rechte nur mit frischer Anmeldung: ein gestohlenes 14-Tage-Token reicht nicht für die Verwaltung. */
+const val ADMIN_SESSION_MAX_AGE_MS = 12L * 3600 * 1000
+
+fun ApplicationCall.adminSessionFresh(): Boolean {
+    val iat = principal<JWTPrincipal>()?.payload?.issuedAt?.time ?: return false
+    return System.currentTimeMillis() - iat in 0..ADMIN_SESSION_MAX_AGE_MS + 60_000
+}
+
 fun ApplicationCall.adminEmail(db: Db, admins: Set<String>): String? {
     val uid = principal<JWTPrincipal>()?.payload?.subject?.toLongOrNull() ?: return null
     return db.userEmail(uid)?.takeIf { it.lowercase() in admins }
@@ -39,6 +47,8 @@ fun Route.adminRoutes(
                 call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Sign in required", "unauthorized")); finish()
             } else if (call.adminEmail(db, admins) == null) { // angemeldet, aber kein Admin
                 call.respond(HttpStatusCode.Forbidden, ErrorResponse("Administrator access required", "forbidden")); finish()
+            } else if (!call.adminSessionFresh()) { // Admin, aber Anmeldung zu alt: neu anmelden
+                call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Please sign in again", "admin_session_expired")); finish()
             }
         }
         // Jede Admin-Änderung erhöht die "Admin-Version" im Cache: Produkt-/Bild-Antworten werden dadurch sofort neu gebaut
