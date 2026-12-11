@@ -163,7 +163,22 @@ data class ShoppingItem(
     val text: String,
     val offerId: String? = null,
     val done: Boolean = false,
+    /** Aktuelles Angebot zum Eintrag (Foto, Preis, Händler), sofern noch im Prospekt; bei Gästen als lokaler Schnappschuss. */
+    val offer: Offer? = null,
 )
+
+/** "An mein Handy senden": Gast-Liste kurz auf dem Server ablegen und mit einem 6-stelligen Code auf einem anderen Gerät abholen. */
+@Serializable
+data class TransferItem(val text: String, val done: Boolean = false)
+
+@Serializable
+data class TransferRequest(val items: List<TransferItem>)
+
+@Serializable
+data class TransferCreated(val code: String, val expiresInSeconds: Int)
+
+@Serializable
+data class TransferPayload(val items: List<TransferItem>)
 
 @Serializable
 data class NewShoppingItem(val text: String, val offerId: String? = null)

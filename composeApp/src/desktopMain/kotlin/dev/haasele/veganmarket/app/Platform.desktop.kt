@@ -28,3 +28,11 @@ actual fun savePref(key: String, value: String?) {
 }
 
 actual fun applyDocumentLanguage(code: String) { }
+
+actual fun saveTextFile(name: String, text: String): String? = runCatching {
+    val home = java.io.File(System.getProperty("user.home"))
+    val dir = java.io.File(home, "Downloads").takeIf { it.isDirectory } ?: home
+    val f = java.io.File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+    f.writeText(text, Charsets.UTF_8)
+    f.absolutePath
+}.getOrNull()

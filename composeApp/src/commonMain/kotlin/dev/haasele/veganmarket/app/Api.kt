@@ -75,4 +75,9 @@ class Api(private val baseUrl: String, private val token: () -> String?) {
         http.post("$baseUrl/api/me/shopping") { auth(); setBody(NewShoppingItem(text, offerId)) }.check().body()
     suspend fun toggleShopping(id: Long) { http.post("$baseUrl/api/me/shopping/$id/toggle") { auth() }.check() }
     suspend fun deleteShopping(id: Long) { http.delete("$baseUrl/api/me/shopping/$id") { auth() }.check() }
+
+    suspend fun createTransfer(items: List<TransferItem>): TransferCreated =
+        http.post("$baseUrl/api/transfer") { contentType(ContentType.Application.Json); setBody(TransferRequest(items)) }.check().body()
+    suspend fun pickupTransfer(code: String): TransferPayload =
+        http.get("$baseUrl/api/transfer/${code.filter { it.isDigit() }}").check().body()
 }

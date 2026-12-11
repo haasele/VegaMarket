@@ -225,6 +225,10 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
     val loginEmailFailures = RateLimiter(lim.loginFailuresPerEmail, lim.loginFailuresPerEmailWindowMs)
     val registerLimiter = RateLimiter(lim.registrationsPerIpPerHour, 3_600_000)
     val passwordLimiter = RateLimiter(lim.passwordChangesPerHour, 3_600_000)
+    val transfers = TransferStore()
+    val transferCreateLimiter = RateLimiter(10, 3_600_000)
+    val transferPickupLimiter = RateLimiter(10, 60_000)       // je IP
+    val transferGlobalMisses = RateLimiter(300, 60_000)        // alle Fehlversuche zusammen: bremst verteiltes Raten
     suspend fun io.ktor.server.application.ApplicationCall.tooMany(retryAfter: Long) {
         response.header("Retry-After", retryAfter.toString())
         respond(HttpStatusCode.TooManyRequests, ErrorResponse("Too many requests, please wait", "too_many_requests"))
@@ -260,10 +264,29 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
             intercept(ApplicationCallPipeline.Plugins) {
                 val ip = call.clientIp(config.trustProxy)
                 if (!apiLimiter.tryAcquire(ip)) { call.tooMany(apiLimiter.retryAfterSeconds(ip)); finish() }
-                if (call.request.local.uri.startsWith("/api/me") || call.request.local.uri.startsWith("/api/admin") || call.request.local.uri.startsWith("/api/auth"))
+                if (call.request.local.uri.startsWith("/api/me") || call.request.local.uri.startsWith("/api/admin") || call.request.local.uri.startsWith("/api/auth") || call.request.local.uri.startsWith("/api/transfer"))
                     call.response.headers.append("Cache-Control", "no-store")
             }
             get("/health") { call.respond(mapOf("status" to "ok")) }
+
+            // Öffentlich: Gast-Liste per 6-stelligem Code auf ein anderes Gerät übertragen (5 Minuten gültig, einmalig)
+            route("/transfer") {
+                post {
+                    val ip = call.clientIp(config.trustProxy)
+                    if (!transferCreateLimiter.tryAcquire(ip)) return@post call.tooMany(transferCreateLimiter.retryAfterSeconds(ip))
+                    val req = call.receive<TransferRequest>()
+                    val code = transfers.put(req.items) ?: return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid list", "invalid_list"))
+                    call.respond(HttpStatusCode.Created, TransferCreated(code, transfers.ttlSeconds))
+                }
+                get("/{code}") {
+                    val ip = call.clientIp(config.trustProxy)
+                    if (!transferPickupLimiter.tryAcquire(ip)) return@get call.tooMany(transferPickupLimiter.retryAfterSeconds(ip))
+                    if (transferGlobalMisses.isLimited("all")) return@get call.tooMany(30)
+                    val items = transfers.take(call.parameters["code"].orEmpty())
+                    if (items == null) { transferGlobalMisses.tryAcquire("all"); call.respond(HttpStatusCode.NotFound, ErrorResponse("Code invalid or expired", "transfer_not_found")) }
+                    else call.respond(TransferPayload(items))
+                }
+            }
 
             // Öffentlich: Produktdetails mit Prüfstatus je Feld und Preis-Historie
             get("/products/{id}") {
@@ -382,12 +405,13 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                     }
                     delete("/favorites/{offerId}") { db.removeFavorite(call.uid(), call.parameters["offerId"]!!.take(Db.MAX_ID_LENGTH)); call.respond(HttpStatusCode.NoContent) }
 
-                    get("/shopping") { call.respond(db.shopping(call.uid())) }
+                    fun withOffer(i: ShoppingItem) = i.offer ?: i.offerId?.let { id -> repo.offers.firstOrNull { it.id == id } }?.let { i.copy(offer = it) } ?: i
+                    get("/shopping") { call.respond(db.shopping(call.uid()).map(::withOffer)) }
                     post("/shopping") {
                         val n = call.receive<NewShoppingItem>()
                         if (n.text.isBlank() || n.text.length > 255 || (n.offerId?.length ?: 0) > Db.MAX_ID_LENGTH) return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid text", "invalid_text"))
                         val item = db.addShopping(call.uid(), n.text.trim(), n.offerId) ?: return@post call.respond(HttpStatusCode.Conflict, ErrorResponse("Limit reached", "limit_reached"))
-                        call.respond(HttpStatusCode.Created, item)
+                        call.respond(HttpStatusCode.Created, withOffer(item))
                     }
                     post("/shopping/{id}/toggle") {
                         val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid id", "invalid_id"))

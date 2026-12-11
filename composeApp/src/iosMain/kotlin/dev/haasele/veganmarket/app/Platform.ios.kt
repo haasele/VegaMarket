@@ -107,3 +107,5 @@ actual fun saveToken(token: String?) {
         CFRelease(dataRef)
     }
 }
+
+actual fun saveTextFile(name: String, text: String): String? = null

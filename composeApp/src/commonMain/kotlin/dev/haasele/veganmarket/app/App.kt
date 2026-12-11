@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package dev.haasele.veganmarket.app
 
@@ -85,16 +85,19 @@ private fun MainApp(model: AppModel) {
         val wide = maxWidth >= 840.dp
         Row(Modifier.fillMaxSize()) {
             if (wide) {
-                NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Spacer(Modifier.height(24.dp))
-                    Logo(Modifier.align(Alignment.CenterHorizontally))
-                    Spacer(Modifier.height(24.dp))
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    header = { Spacer(Modifier.height(16.dp)); Logo() },
+                ) {
+                    Spacer(Modifier.weight(1f))
                     NavItems(str).forEach { (i, label, icon) ->
                         NavigationRailItem(
                             selected = tab == i, onClick = { tab = i },
                             icon = { Icon(icon, null) }, label = { Text(label) },
                         )
                     }
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(56.dp)) // optisch auf der Mitte des Fensters (Kopf links ausgleichen)
                 }
             }
             Scaffold(
@@ -149,7 +152,7 @@ private fun MainApp(model: AppModel) {
 }
 
 /** Aktuelle Sprache (aus dem Composition-Local). */
-private val str: S @Composable get() = LocalStrings.current
+internal val str: S @Composable get() = LocalStrings.current
 
 private fun NavItems(str: S) =
     listOf(Triple(0, str.navOffers, Lucide.Tags), Triple(1, str.navList, Lucide.ShoppingBasket))
@@ -222,13 +225,39 @@ private fun OffersScreen(model: AppModel) {
                 EmptyState(Lucide.SearchX, str.emptyTitle, str.emptyText)
             }
         }
-        itemsIndexed(model.offers, key = { _, o -> o.id }) { index, o ->
-            OfferCard(model, o, index, { selected = o }, Modifier.animateItem(
-                fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-            ))
+        val rows: List<Any> = if (model.groupByStore) {
+            Retailer.entries.flatMap { r ->
+                val group = model.offers.filter { it.retailer == r }
+                if (group.isEmpty()) emptyList() else listOf<Any>(r to group.size) + group
+            }
+        } else model.offers
+        var n = 0
+        rows.forEach { row ->
+            if (row is Pair<*, *>) {
+                item(key = "h-${(row.first as Retailer).name}", span = { GridItemSpan(maxLineSpan) }) { StoreHeader(row.first as Retailer, row.second as Int) }
+            } else {
+                val o = row as Offer; val index = n++
+                item(key = o.id) {
+                    OfferCard(model, o, index, { selected = o }, Modifier.animateItem(
+                        fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                        placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    ))
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun StoreHeader(r: Retailer, count: Int) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(Lucide.Store, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Text(r.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("$count", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider(Modifier.weight(1f))
     }
 }
 
@@ -272,21 +301,10 @@ private fun Filters(model: AppModel) {
                 }
             }
         }
-        // Händler
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Retailer.entries.forEach { r ->
-                val sel = r in model.retailers
-                FilterChip(
-                    selected = sel, onClick = { model.toggleRetailer(r) }, label = { Text(r.label) },
-                    leadingIcon = {
-                        AnimatedContent(sel, transitionSpec = { scaleIn(spring(0.5f, 500f)) togetherWith scaleOut() }) { s ->
-                            Icon(if (s) Lucide.Check else Lucide.Store, null, Modifier.size(FilterChipDefaults.IconSize))
-                        }
-                    },
-                    shape = CircleShape,
-                )
-            }
-        }
+        // Händler: echter Mehrfach-Filter im Auswahlfenster, gewählte Händler als entfernbare Chips
+        var showStores by remember { mutableStateOf(false) }
+        if (showStores) StoreFilterSheet(model) { showStores = false }
+        StoreFilterRow(model) { showStores = true }
         // Unklare Angebote
         AnimatedVisibility(model.mode == ViewMode.VEGETARIAN || model.mode == ViewMode.VEGAN) {
             Surface(
@@ -311,10 +329,10 @@ private fun Filters(model: AppModel) {
     }
 }
 
-private data class DietStyle(val label: String, val container: Color, val content: Color)
+internal data class DietStyle(val label: String, val container: Color, val content: Color)
 
 @Composable
-private fun dietStyle(o: Offer): DietStyle {
+internal fun dietStyle(o: Offer): DietStyle {
     val c = MaterialTheme.colorScheme
     val label = str.dietLabel(o.diet, o.diet == Diet.VEGAN && o.confidence < ModeFilter.STRICT_CONFIDENCE)
     return when (o.diet) {
@@ -351,7 +369,7 @@ private fun OfferCard(model: AppModel, o: Offer, index: Int, onOpen: () -> Unit,
         // Bildfläche: tonaler Verlauf mit Cookie-Shape und Motiv-Icon
         Box(
             Modifier.fillMaxWidth().height(132.dp).background(
-                Brush.verticalGradient(listOf(style.container, MaterialTheme.colorScheme.surfaceContainerLow)),
+                heroBrush(style),
             ),
             contentAlignment = Alignment.Center,
         ) {
@@ -400,26 +418,37 @@ private fun OfferCard(model: AppModel, o: Offer, index: Int, onOpen: () -> Unit,
     }
 }
 
+/** Weicher, mehrstufiger Übergang von der Diät-Farbe in die Kartenfläche (ohne harte Kante unten). */
 @Composable
-private fun OfferImage(o: Offer, style: DietStyle) {
-    // Die Illustration liegt immer darunter: sie ist Vorschau beim Laden und Ersatz bei fehlendem/defektem Foto.
+internal fun heroBrush(style: DietStyle): Brush {
+    val base = MaterialTheme.colorScheme.surfaceContainerLow
+    return Brush.verticalGradient(listOf(style.container.copy(alpha = 0.95f), style.container.copy(alpha = 0.55f), style.container.copy(alpha = 0.18f), base))
+}
+
+@Composable
+internal fun OfferImage(o: Offer, style: DietStyle) {
+    val url = o.imageUrl
+    var loaded by remember(url) { mutableStateOf(false) }
+    val show by animateFloatAsState(if (loaded) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec())
+    val dark = MaterialTheme.colorScheme.surface.let { (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.5f }
+    // Die Illustration ist Vorschau beim Laden und Ersatz bei fehlendem/defektem Foto; sie blendet aus, sobald das Foto da ist.
     Box(
-        Modifier.size(92.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(style.content.copy(alpha = 0.12f)),
+        Modifier.size(92.dp).graphicsLayer { alpha = 1f - show }.clip(MaterialShapes.Cookie9Sided.toShape()).background(style.content.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
     ) { Icon(offerIcon(o), null, tint = style.content, modifier = Modifier.size(44.dp)) }
 
-    val url = o.imageUrl ?: return
-    var loaded by remember(url) { mutableStateOf(false) }
-    val show by animateFloatAsState(if (loaded) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec())
+    if (url == null) return
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = show }, contentAlignment = Alignment.Center) {
-        Surface(
-            Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 12.dp), shape = MaterialTheme.shapes.large,
-            color = Color.White.copy(alpha = 0.92f),
+        // Hell: Foto wird mit dem Untergrund multipliziert (Weiß verschwindet, fließender Übergang). Dunkel: sanft aufgehellte Fläche.
+        Box(
+            Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 14.dp)
+                .let { if (dark) it.clip(MaterialTheme.shapes.extraLarge).background(Color.White.copy(alpha = 0.9f)) else it },
+            contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalPlatformContext.current).data(url).crossfade(true).build(),
                 contentDescription = o.title, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.padding(6.dp),
+                modifier = Modifier.fillMaxSize().padding(if (dark) 8.dp else 0.dp).blendMultiply(!dark),
                 onSuccess = { loaded = true }, onError = { loaded = false },
             )
         }
@@ -427,24 +456,25 @@ private fun OfferImage(o: Offer, style: DietStyle) {
         Text(
             str.photoCredit, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 2.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 2.dp),
         )
     }
 }
 
 @Composable
-private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
+internal fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
     val style = dietStyle(o)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                Modifier.fillMaxWidth().height(180.dp).clip(MaterialTheme.shapes.extraLarge)
-                    .background(Brush.verticalGradient(listOf(style.container, MaterialTheme.colorScheme.surfaceContainerLow))),
-                contentAlignment = Alignment.Center,
-            ) { OfferImage(o, style) }
+    var showReport by remember { mutableStateOf(false) }
+    if (showReport && o.productId != null) ReportDialog(model, o.productId!!) { showReport = false }
+
+    @Composable
+    fun Hero(height: androidx.compose.ui.unit.Dp) {
+        Box(Modifier.fillMaxWidth().height(height).clip(MaterialTheme.shapes.extraLarge).background(heroBrush(style)), contentAlignment = Alignment.Center) { OfferImage(o, style) }
+    }
+
+    @Composable
+    fun Info() {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(o.retailer.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Text(o.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             o.brand?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -456,7 +486,34 @@ private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
             if (model.mode != ViewMode.VEGAN_ONLY) {
                 Text(Reasons.render(o.reason, LocalLang.current), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HorizontalDivider()
+        }
+    }
+
+    @Composable
+    fun Actions() {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { model.addToShopping(o) }, shapes = ButtonDefaults.shapes()) {
+                    Icon(Lucide.Plus, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(str.addToListLong)
+                }
+                FilledTonalButton(onClick = { model.toggleFavorite(o) }, shapes = ButtonDefaults.shapes()) {
+                    Icon(Lucide.Heart, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(if (o.id in model.favorites) str.saved else str.save)
+                }
+            }
+            // Problem melden (nur angemeldet: so zählt jede Person einmal)
+            if (o.productId != null) {
+                TextButton(onClick = { if (model.loggedIn) showReport = true else model.showLogin = true }) {
+                    Icon(Lucide.Flag, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(str.reportAction)
+                }
+                if (!model.loggedIn) Text(str.reportLoginNeeded, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            }
+        }
+    }
+
+    @Composable
+    fun Details() {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Lucide.ScrollText, null, tint = MaterialTheme.colorScheme.primary)
                 Text(str.ingredients, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -482,23 +539,20 @@ private fun OfferDetailSheet(model: AppModel, o: Offer, onDismiss: () -> Unit) {
             if (o.imageUrl != null && o.dataSource == null && !o.imageVerified) {
                 Text(str.photoMatchedByTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { model.addToShopping(o) }, shapes = ButtonDefaults.shapes()) {
-                    Icon(Lucide.Plus, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(str.addToListLong)
+        }
+    }
+
+    AdaptiveSheet(onDismiss, maxWidth = 1040.dp, fillHeight = true) { wide ->
+        if (wide) {
+            Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Column(Modifier.weight(0.42f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Hero(320.dp); Info(); Actions()
                 }
-                FilledTonalButton(onClick = { model.toggleFavorite(o) }, shapes = ButtonDefaults.shapes()) {
-                    Icon(Lucide.Heart, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(if (o.id in model.favorites) str.saved else str.save)
-                }
+                Column(Modifier.weight(0.58f).verticalScroll(rememberScrollState()).padding(top = 8.dp, end = 40.dp)) { Details() }
             }
-            // Problem melden (nur angemeldet: so zählt jede Person einmal)
-            var showReport by remember { mutableStateOf(false) }
-            if (o.productId != null) {
-                TextButton(onClick = { if (model.loggedIn) showReport = true else model.showLogin = true }) {
-                    Icon(Lucide.Flag, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(str.reportAction)
-                }
-                if (!model.loggedIn) Text(str.reportLoginNeeded, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                if (showReport) ReportDialog(model, o.productId!!) { showReport = false }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Hero(200.dp); Info(); Actions(); HorizontalDivider(); Details()
             }
         }
     }
@@ -515,7 +569,7 @@ private fun ProductDataSection(model: AppModel, o: Offer) {
         Icon(Lucide.ShieldCheck, null, tint = MaterialTheme.colorScheme.primary)
         Text(str.dataQuality, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         VerifyChip(str.chipClassification, d.dietVerification)
         VerifyChip(str.chipIngredients, d.ingredientsVerification)
         VerifyChip(str.chipPhoto, d.images.firstOrNull { it.url == o.imageUrl }?.verification ?: Verification.UNVERIFIED)
@@ -638,7 +692,7 @@ private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String, action: (@Composable () -> Unit)? = null) {
+internal fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String, action: (@Composable () -> Unit)? = null) {
     val pop = remember { Animatable(0.6f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 200f)) }
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -649,66 +703,6 @@ private fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         action?.invoke()
-    }
-}
-
-@Composable
-private fun ShoppingScreen(model: AppModel) {
-    if (!model.loggedIn) {
-        EmptyState(
-            Lucide.ShoppingBasket, str.shopTitle,
-            str.shopGuestText,
-        ) {
-            Button(onClick = { model.showLogin = true }, shapes = ButtonDefaults.shapes()) {
-                Icon(Lucide.LogIn, null, Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(str.signInOrRegister)
-            }
-        }
-        return
-    }
-    var text by remember { mutableStateOf("") }
-    val submit = { if (text.isNotBlank()) { model.addShoppingText(text); text = "" } }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it }, singleLine = true, shape = CircleShape,
-                placeholder = { Text(str.shopNewEntry) }, leadingIcon = { Icon(Lucide.ListPlus, null) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedBorderColor = Color.Transparent,
-                ),
-                modifier = Modifier.weight(1f),
-            )
-            FilledIconButton(onClick = submit, modifier = Modifier.size(56.dp)) { Icon(Lucide.Plus, str.addDesc) }
-        }
-        if (model.shopping.isEmpty()) {
-            EmptyState(Lucide.ShoppingBasket, str.shopEmptyTitle, str.shopEmptyText)
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(model.shopping, key = { it.id }) { item ->
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = if (item.done) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth().animateItem(
-                        fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                        placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                    ),
-                ) {
-                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = item.done, onCheckedChange = { model.toggleShopping(item) })
-                        Text(
-                            item.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                            textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                            color = if (item.done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
-                        )
-                        IconButton(onClick = { model.deleteShopping(item) }) { Icon(Lucide.Trash2, str.delete, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-            }
-        }
     }
 }
 

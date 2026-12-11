@@ -18,3 +18,9 @@ expect fun savePref(key: String, value: String?)
 
 /** Setzt die Sprache des Dokuments (Web: <html lang>, wichtig für Screenreader/Rechtschreibung); Desktop: nichts. */
 expect fun applyDocumentLanguage(code: String)
+
+/**
+ * Text als Datei sichern bzw. teilen (Web: Download, Desktop: Ordner „Downloads“, Android: Teilen-Dialog).
+ * @return kurze Beschreibung, wo es gelandet ist; null, wenn die Plattform das nicht kann (dann bleibt „Kopieren“).
+ */
+expect fun saveTextFile(name: String, text: String): String?

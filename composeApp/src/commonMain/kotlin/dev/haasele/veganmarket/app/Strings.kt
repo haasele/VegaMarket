@@ -153,9 +153,50 @@ interface S {
     val deleteAccountWarning: String
     val deleteAccountConfirm: String
     val passwordChanged: String
+    val storesLabel: String
+    val storesTitle: String
+    val storesHint: String
+    val storesSelectAll: String
+    val storesClearAll: String
+    val groupByStore: String
+    val groupByStoreHint: String
+    val showResults: String
+    val viewList: String
+    val viewCompact: String
+    val viewTiles: String
+    val exportList: String
+    val exportTitle: String
+    val exportCopy: String
+    val exportCopied: String
+    val exportSave: String
+    val exportHeader: String
+    val exportFile: String
+    val sendToPhone: String
+    val sendTitle: String
+    val sendHint: String
+    val sendCreate: String
+    val sendNote: String
+    val receiveList: String
+    val receiveTitle: String
+    val receiveHint: String
+    val codeLabel: String
+    val receiveButton: String
+    val openProduct: String
+    val clearDone: String
+    val shopGuestNote: String
+    val openMark: String
+    val doneMark: String
+    fun transferExpires(minutes: Int): String
+    fun received(n: Int): String
+    fun doneCount(done: Int, total: Int): String
+    fun storesCount(n: Int): String
+    fun exportSavedTo(where: String): String
+    fun listTotal(cents: Int): String
 }
 
 private fun errorCommon(e: UiError, de: Boolean): String? = when (e.code) {
+    "transfer_not_found" -> if (de) "Code ungültig oder abgelaufen" else "Code invalid or expired"
+    "invalid_list" -> if (de) "Diese Liste kann nicht übertragen werden (leer oder zu groß)" else "This list can't be sent (empty or too large)"
     "invalid_email" -> if (de) "Ungültige E-Mail-Adresse" else "Invalid email address"
     "password_short" -> if (de) "Das Passwort muss mindestens 8 Zeichen lang sein" else "The password must be at least 8 characters"
     "email_taken" -> if (de) "Diese E-Mail ist bereits registriert" else "This email is already registered"
@@ -313,6 +354,45 @@ object EnglishStrings : S {
     override val settingsAbout = "About"
     override val aboutText = "Classifications come from product titles, ingredient lists (Open Food Facts) and vegan seals, and can be verified by an AI check with cited sources. They are guidance, not a guarantee – please check the package if in doubt."
     override val close = "Close"
+    override val storesLabel = "Stores"
+    override val storesTitle = "Which stores?"
+    override val storesHint = "Tick as many as you like – the list shows deals from all ticked stores."
+    override val storesSelectAll = "Select all"
+    override val storesClearAll = "Clear"
+    override val groupByStore = "Group by store"
+    override val groupByStoreHint = "Deals are shown in one section per store instead of mixed together."
+    override val showResults = "Show deals"
+    override val viewList = "List"
+    override val viewCompact = "Compact"
+    override val viewTiles = "Tiles"
+    override val exportList = "Export"
+    override val exportTitle = "Export your list"
+    override val exportCopy = "Copy text"
+    override val exportCopied = "Copied to clipboard"
+    override val exportSave = "Save as file"
+    override val exportHeader = "VeganMarket shopping list"
+    override val exportFile = "veganmarket-list.txt"
+    override val sendToPhone = "Send to my phone"
+    override val sendTitle = "Send to your phone"
+    override val sendHint = "Open VeganMarket on your phone, go to the shopping list and choose “Receive list”. Then type this code:"
+    override val sendCreate = "Create code"
+    override val sendNote = "The list is kept on the server for 5 minutes and can be fetched once. No account needed."
+    override val receiveList = "Receive list"
+    override val receiveTitle = "Receive a list"
+    override val receiveHint = "Enter the 6-digit code shown on the other device."
+    override val codeLabel = "6-digit code"
+    override val receiveButton = "Fetch list"
+    override val openProduct = "Open product"
+    override val clearDone = "Remove checked"
+    override val shopGuestNote = "Saved on this device only. Sign in to sync across devices."
+    override val openMark = "[ ]"
+    override val doneMark = "[x]"
+    override fun transferExpires(minutes: Int) = "Valid for $minutes minutes"
+    override fun received(n: Int) = "$n items added to your list"
+    override fun doneCount(done: Int, total: Int) = "$done of $total checked"
+    override fun storesCount(n: Int) = if (n == 0) "Stores" else "Stores · $n"
+    override fun exportSavedTo(where: String) = "Saved: $where"
+    override fun listTotal(cents: Int) = "approx. ${money(cents)}"
     override val changePassword = "Change password"
     override val password = "Password"
     override val currentPassword = "Current password"
@@ -459,6 +539,45 @@ object GermanStrings : S {
     override val settingsAbout = "Über die App"
     override val aboutText = "Einstufungen stammen aus Produkttiteln, Zutatenlisten (Open Food Facts) und Vegan-Siegeln und können per KI-Prüfung mit Quellenbelegen verifiziert werden. Sie sind eine Orientierung, keine Garantie – im Zweifel bitte die Packung prüfen."
     override val close = "Schließen"
+    override val storesLabel = "Händler"
+    override val storesTitle = "Welche Händler?"
+    override val storesHint = "Hake beliebig viele an – die Liste zeigt Angebote aller gewählten Händler."
+    override val storesSelectAll = "Alle wählen"
+    override val storesClearAll = "Zurücksetzen"
+    override val groupByStore = "Nach Händler gruppieren"
+    override val groupByStoreHint = "Angebote erscheinen je Händler in einem eigenen Abschnitt statt gemischt."
+    override val showResults = "Angebote zeigen"
+    override val viewList = "Liste"
+    override val viewCompact = "Kompakt"
+    override val viewTiles = "Kacheln"
+    override val exportList = "Exportieren"
+    override val exportTitle = "Liste exportieren"
+    override val exportCopy = "Text kopieren"
+    override val exportCopied = "In die Zwischenablage kopiert"
+    override val exportSave = "Als Datei sichern"
+    override val exportHeader = "VeganMarket Einkaufsliste"
+    override val exportFile = "veganmarket-liste.txt"
+    override val sendToPhone = "An mein Handy senden"
+    override val sendTitle = "An dein Handy senden"
+    override val sendHint = "Öffne VeganMarket auf deinem Handy, gehe zur Einkaufsliste und wähle „Liste empfangen“. Gib dort diesen Code ein:"
+    override val sendCreate = "Code erzeugen"
+    override val sendNote = "Die Liste liegt 5 Minuten auf dem Server und kann einmal abgeholt werden. Kein Konto nötig."
+    override val receiveList = "Liste empfangen"
+    override val receiveTitle = "Liste empfangen"
+    override val receiveHint = "Gib den 6-stelligen Code ein, der auf dem anderen Gerät steht."
+    override val codeLabel = "6-stelliger Code"
+    override val receiveButton = "Liste abholen"
+    override val openProduct = "Produkt öffnen"
+    override val clearDone = "Erledigte entfernen"
+    override val shopGuestNote = "Nur auf diesem Gerät gespeichert. Mit Konto auf allen Geräten."
+    override val openMark = "[ ]"
+    override val doneMark = "[x]"
+    override fun transferExpires(minutes: Int) = "Gültig für $minutes Minuten"
+    override fun received(n: Int) = "$n Einträge zur Liste hinzugefügt"
+    override fun doneCount(done: Int, total: Int) = "$done von $total erledigt"
+    override fun storesCount(n: Int) = if (n == 0) "Händler" else "Händler · $n"
+    override fun exportSavedTo(where: String) = "Gespeichert: $where"
+    override fun listTotal(cents: Int) = "ca. ${money(cents)}"
     override val changePassword = "Passwort ändern"
     override val password = "Passwort"
     override val currentPassword = "Aktuelles Passwort"

@@ -1,5 +1,12 @@
 package dev.haasele.veganmarket.app
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.composables.icons.lucide.*
 import dev.haasele.veganmarket.shared.Diet
@@ -52,4 +59,17 @@ fun dietIcon(d: Diet): ImageVector = when (d) {
     Diet.ANIMAL -> Lucide.Drumstick
     Diet.UNKNOWN -> Lucide.CircleQuestionMark
     Diet.NON_FOOD -> Lucide.Package
+}
+
+/**
+ * Multipliziert das Bild mit dem Hintergrund: das Weiß der Produktfotos nimmt die Farbe des Untergrunds an, es entsteht kein
+ * weißer Kasten mehr, sondern ein fließender Übergang. (Im Dunkelmodus nicht sinnvoll – dort bleibt das Foto unverändert.)
+ */
+fun Modifier.blendMultiply(enabled: Boolean = true): Modifier = if (!enabled) this else this.drawWithContent {
+    val paint = Paint().apply { blendMode = BlendMode.Multiply }
+    drawIntoCanvas { c ->
+        c.saveLayer(Rect(0f, 0f, size.width, size.height), paint)
+        drawContent()
+        c.restore()
+    }
 }

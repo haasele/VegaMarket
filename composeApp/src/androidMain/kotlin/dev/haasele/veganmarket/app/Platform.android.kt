@@ -45,3 +45,11 @@ actual fun saveToken(token: String?) {
 }
 
 actual fun applyDocumentLanguage(code: String) { /* nur Web */ }
+
+actual fun saveTextFile(name: String, text: String): String? = runCatching {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"; putExtra(android.content.Intent.EXTRA_SUBJECT, name); putExtra(android.content.Intent.EXTRA_TEXT, text)
+    }
+    AndroidAppContext.context.startActivity(android.content.Intent.createChooser(send, name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    name
+}.getOrNull()

@@ -41,6 +41,14 @@ class AppModel(private val scope: CoroutineScope) {
     var favorites by mutableStateOf<Set<String>>(emptySet()); private set
     val shopping = mutableStateListOf<ShoppingItem>()
 
+    /** Anzeige: Angebote nach Händler gruppieren (gerätelokal) und Ansicht der Einkaufsliste. */
+    var groupByStore by mutableStateOf(loadPref("groupByStore") == "1"); private set
+    var shoppingView by mutableStateOf(runCatching { ShoppingView.valueOf(loadPref("shoppingView") ?: "LIST") }.getOrDefault(ShoppingView.LIST)); private set
+    fun changeGroupByStore(v: Boolean) { groupByStore = v; savePref("groupByStore", if (v) "1" else "0") }
+    fun changeShoppingView(v: ShoppingView) { shoppingView = v; savePref("shoppingView", v.name) }
+    fun clearStores() { retailers = emptySet(); persistSettings(); reload() }
+    fun setStores(set: Set<Retailer>) { retailers = set; persistSettings(); reload() }
+
     var showLogin by mutableStateOf(false)
     var authError by mutableStateOf<UiError?>(null); private set
 
@@ -100,6 +108,33 @@ class AppModel(private val scope: CoroutineScope) {
         mode = runCatching { ViewMode.valueOf(loadPref("mode") ?: "ALL") }.getOrDefault(ViewMode.ALL)
         retailers = (loadPref("retailers") ?: "").split(',').mapNotNull { runCatching { Retailer.valueOf(it) }.getOrNull() }.toSet()
         showUnclear = loadPref("unclear") == "1"
+        loadLocalLists()
+    }
+
+    // ---- Gast: Favoriten und Einkaufsliste liegen nur auf diesem Gerät
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private fun loadLocalLists() {
+        favorites = (loadPref("favs") ?: "").split(',').filter { it.isNotBlank() }.toSet()
+        shopping.clear()
+        runCatching { json.decodeFromString<List<ShoppingItem>>(loadPref("shopping") ?: "[]") }.getOrNull()?.let { shopping.addAll(it) }
+    }
+
+    private fun saveLocalLists() {
+        if (loggedIn) return
+        savePref("favs", favorites.joinToString(","))
+        savePref("shopping", json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ShoppingItem.serializer()), shopping.toList()))
+    }
+
+    private fun nextLocalId() = (shopping.minOfOrNull { it.id } ?: 0L).coerceAtMost(0L) - 1
+
+    /** Beim Anmelden: lokale Gast-Daten ins Konto übernehmen (statt sie zu verlieren). */
+    private suspend fun migrateGuestData() {
+        val favs = (loadPref("favs") ?: "").split(',').filter { it.isNotBlank() }
+        val items = runCatching { json.decodeFromString<List<ShoppingItem>>(loadPref("shopping") ?: "[]") }.getOrDefault(emptyList())
+        favs.take(200).forEach { runCatching { api.setFavorite(it, true) } }
+        items.take(200).forEach { runCatching { api.addShopping(it.text, it.offerId) } }
+        savePref("favs", null); savePref("shopping", null)
     }
 
     fun changeLanguage(p: LanguagePref) { languagePref = p; savePref("lang", p.name) }
@@ -145,6 +180,7 @@ class AppModel(private val scope: CoroutineScope) {
                 token = r.token; saveToken(r.token)
                 this@AppModel.email = r.email
                 if (register) persistSettings() else applySettings(api.settings())
+                migrateGuestData()
                 loadUserData()
                 showLogin = false
                 reload()
@@ -185,33 +221,63 @@ class AppModel(private val scope: CoroutineScope) {
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false to uiError(e) }
 
     fun toggleFavorite(offer: Offer) {
-        if (!loggedIn) { showLogin = true; return }
         val on = offer.id !in favorites
         favorites = if (on) favorites + offer.id else favorites - offer.id
+        if (!loggedIn) { saveLocalLists(); return }
         scope.launch { runCatching { api.setFavorite(offer.id, on) }.onFailure { error = uiError(it) } }
     }
 
     fun addToShopping(offer: Offer) {
-        if (!loggedIn) { showLogin = true; return }
+        val text = "${offer.title} (${offer.retailer.label})"
+        if (!loggedIn) { shopping.add(ShoppingItem(nextLocalId(), text, offer.id, false, offer)); saveLocalLists(); return }
         scope.launch {
-            runCatching { api.addShopping("${offer.title} (${offer.retailer.label})", offer.id) }
+            runCatching { api.addShopping(text, offer.id) }
                 .onSuccess { shopping.add(it) }.onFailure { error = uiError(it) }
         }
     }
 
     fun addShoppingText(text: String) {
         if (text.isBlank()) return
+        if (!loggedIn) { shopping.add(ShoppingItem(nextLocalId(), text.trim().take(255), null, false)); saveLocalLists(); return }
         scope.launch { runCatching { api.addShopping(text, null) }.onSuccess { shopping.add(it) }.onFailure { error = uiError(it) } }
     }
 
     fun toggleShopping(item: ShoppingItem) {
         val i = shopping.indexOf(item).takeIf { it >= 0 } ?: return
         shopping[i] = item.copy(done = !item.done)
+        if (!loggedIn) { saveLocalLists(); return }
         scope.launch { runCatching { api.toggleShopping(item.id) } }
     }
 
     fun deleteShopping(item: ShoppingItem) {
         shopping.remove(item)
+        if (!loggedIn) { saveLocalLists(); return }
         scope.launch { runCatching { api.deleteShopping(item.id) } }
     }
+
+    /** Erledigte Einträge entfernen. */
+    fun clearDone() { shopping.filter { it.done }.forEach(::deleteShopping) }
+
+    // ---- Übergabe an ein anderes Gerät (6-stelliger Code, 5 Minuten gültig)
+
+    suspend fun sendToPhone(): Pair<TransferCreated?, UiError?> = try {
+        api.createTransfer(shopping.map { TransferItem(it.text, it.done) }) to null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null to uiError(e) }
+
+    /** Liste per Code abholen und der eigenen Liste hinzufügen. @return Anzahl übernommener Einträge oder Fehler. */
+    suspend fun receiveList(code: String): Pair<Int, UiError?> = try {
+        val items = api.pickupTransfer(code.trim()).items
+        items.forEach { t ->
+            if (!loggedIn) shopping.add(ShoppingItem(nextLocalId(), t.text, null, t.done))
+            else runCatching { api.addShopping(t.text, null) }.onSuccess { shopping.add(it.copy(done = false)) }
+        }
+        saveLocalLists()
+        items.size to null
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { 0 to uiError(e) }
+
+    /** Alle Angebote als Klartext (für Export). */
+    fun exportText(header: String, doneMark: String, openMark: String): String =
+        header + "\n\n" + shopping.joinToString("\n") { (if (it.done) doneMark else openMark) + " " + it.text }
 }
+
+enum class ShoppingView { LIST, COMPACT, TILES }

@@ -45,12 +45,13 @@ fun ReportDialog(model: AppModel, productId: Long, onDismiss: () -> Unit) {
     // Ungültige Preis-Eingabe ("abc") nicht stillschweigend als "kein Preis" durchgehen lassen
     val priceTypo = type == ReportType.WRONG_PRICE && price.isNotBlank() && price.trim().replace(',', '.').toDoubleOrNull() == null
 
-    AlertDialog(
-        onDismissRequest = onDismiss, shape = MaterialTheme.shapes.extraLarge,
-        icon = { Icon(Lucide.Flag, null, tint = MaterialTheme.colorScheme.secondary) },
-        title = { Text(if (done != null) s.reportThanks else s.reportTitle) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    AdaptiveSheet(onDismiss, maxWidth = 640.dp) { wide ->
+        Column(Modifier.padding(horizontal = 28.dp).padding(top = if (wide) 28.dp else 0.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.padding(end = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Lucide.Flag, null, tint = MaterialTheme.colorScheme.secondary)
+                Text(if (done != null) s.reportThanks else s.reportTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (done != null) {
                     Text(if (done == true) s.reportUpdated else s.reportThanksNote, style = MaterialTheme.typography.bodyLarge)
                     return@Column
@@ -93,8 +94,9 @@ fun ReportDialog(model: AppModel, productId: Long, onDismiss: () -> Unit) {
                 }
                 error?.let { Text(s.errorText(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
-        },
-        confirmButton = {
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                if (done == null) TextButton(onClick = onDismiss) { Text(s.cancel) }
             if (done != null) Button(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(s.close) }
             else Button(
                 enabled = request != null && problem == null && !priceTypo && !sending,
@@ -109,7 +111,8 @@ fun ReportDialog(model: AppModel, productId: Long, onDismiss: () -> Unit) {
                 },
                 shapes = ButtonDefaults.shapes(),
             ) { Text(s.reportSend) }
-        },
-        dismissButton = { if (done == null) TextButton(onClick = onDismiss) { Text(s.cancel) } },
-    )
+        
+            }
+        }
+    }
 }

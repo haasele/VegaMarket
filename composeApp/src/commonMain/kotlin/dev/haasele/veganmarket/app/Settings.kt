@@ -36,8 +36,9 @@ fun SettingsScreen(model: AppModel) {
                 navigationIcon = { IconButton(onClick = { model.showSettings = false }) { Icon(Lucide.ArrowLeft, s.close) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp).widthIn(max = 720.dp),
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Section(s.settingsAccount, Lucide.User) {
@@ -70,31 +71,6 @@ fun SettingsScreen(model: AppModel) {
                         }
                     }
                 }
-                Section(s.settingsDiet, Lucide.Salad) {
-                    ViewMode.entries.forEach { m ->
-                        ChoiceCard(
-                            when (m) { ViewMode.ALL -> Lucide.Utensils; ViewMode.VEGETARIAN -> Lucide.Sprout; ViewMode.VEGAN -> Lucide.Leaf; ViewMode.VEGAN_ONLY -> Lucide.ShieldCheck },
-                            s.modeLabel(m),
-                            when (m) { ViewMode.ALL -> s.dietAllText; ViewMode.VEGETARIAN -> s.dietVegetarianText; ViewMode.VEGAN -> s.dietVeganText; ViewMode.VEGAN_ONLY -> s.strictText },
-                            model.mode == m,
-                        ) { model.changeMode(m) }
-                    }
-                    if (model.mode == ViewMode.VEGETARIAN || model.mode == ViewMode.VEGAN) {
-                        Surface(onClick = { model.changeShowUnclear(!model.showUnclear) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(s.showUnclear, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                                Switch(checked = model.showUnclear, onCheckedChange = model::changeShowUnclear)
-                            }
-                        }
-                    }
-                }
-                Section(s.settingsRetailers, Lucide.Store) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Retailer.entries.forEach { r ->
-                            FilterChip(selected = r in model.retailers, onClick = { model.toggleRetailer(r) }, label = { Text(r.label) }, shape = CircleShape)
-                        }
-                    }
-                }
                 Section(s.settingsLanguage, Lucide.Languages) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(LanguagePref.SYSTEM to s.langSystem, LanguagePref.EN to s.langEnglish, LanguagePref.DE to s.langGerman).forEach { (p, label) ->
@@ -108,6 +84,7 @@ fun SettingsScreen(model: AppModel) {
                 Section(s.settingsAbout, Lucide.Info) {
                     Text(s.aboutText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
             }
         }
     }
