@@ -133,9 +133,9 @@ Datenschutzerklärung, ggf. R8-Verkleinerung (derzeit aus). **Nicht getestet:** 
 statisch geprüft (Manifest, Berechtigungen, Signatur) und mit Web/Desktop zusammen kompiliert wurde es.
 
 ## iOS
-Noch nicht eingerichtet: Kotlin/Native-Builds für iOS laufen nur auf einem Mac mit Xcode. Nötig sind iOS-Ziele in `shared`/`composeApp`, ein `iosMain`-Source-Set
-(Keychain-Speicher für das Token, `ComposeUIViewController`) und ein Xcode-Projekt, das das Compose-Framework einbindet. Anmerkung zum App Store: In-App-Kontolöschung
-ist bereits vorhanden (Einstellungen → Konto löschen).
+Gerüst in `iosApp/` (XcodeGen-Spezifikation, SwiftUI-Einstieg) und `composeApp/src/iosMain/` (Compose-Einstieg, Keychain-Token); die iOS-Ziele sind in Gradle
+nur auf einem Mac aktiv. **Nicht gebaut/getestet** (Kotlin/Native-iOS braucht Xcode) – Anleitung und Hinweise: [iosApp/README.md](iosApp/README.md).
+In-App-Kontolöschung (App-Store-Pflicht) ist vorhanden (Einstellungen → Konto löschen).
 
 ## Die Modi
 | Modus | Zeigt | Besonderheit |

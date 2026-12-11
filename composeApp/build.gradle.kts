@@ -12,10 +12,15 @@ plugins {
 
 val androidEnabled = gradle.extra["androidEnabled"] == true
 if (androidEnabled) apply(plugin = "com.android.application")
+// iOS-Ziele nur auf einem Mac (Kotlin/Native-iOS braucht Xcode); -PenableIos=true erzwingt sie zum Prüfen der Konfiguration
+val iosEnabled = System.getProperty("os.name").startsWith("Mac") || findProperty("enableIos") == "true"
 
 kotlin {
     jvm("desktop")
     if (androidEnabled) androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+    if (iosEnabled) listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework { baseName = "ComposeApp"; isStatic = true } // wird von iosApp/ (Xcode) eingebunden
+    }
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
@@ -50,6 +55,10 @@ kotlin {
         }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
+        }
+        if (iosEnabled) {
+            // iosMain entsteht aus der Standard-Hierarchie; matching vermeidet einen Fehler, falls es auf diesem Rechner nicht angelegt wird
+            sourceSets.matching { it.name == "iosMain" }.configureEach { dependencies { implementation(libs.ktor.client.darwin) } }
         }
         if (androidEnabled) {
             sourceSets.getByName("androidMain").dependencies {

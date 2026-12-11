@@ -1,0 +1,39 @@
+# XcodeGen-Spezifikation für die iOS-App (erzeugt das Xcode-Projekt, statt eine .pbxproj von Hand zu pflegen).
+# ACHTUNG: Auf Linux geschrieben und nicht ausgeführt. Auf dem Mac:  brew install xcodegen && cd iosApp && xcodegen && open VeganMarket.xcodeproj
+name: VeganMarket
+options:
+  bundleIdPrefix: dev.haasele
+  deploymentTarget: { iOS: "15.0" }
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Server-Adresse (nur HTTPS!). Für Store-Builds auf die echte Adresse setzen.
+    API_BASE_URL: "https://veganmarket.example.com"
+    SWIFT_VERSION: "5.0"
+targets:
+  VeganMarket:
+    type: application
+    platform: iOS
+    sources: [VeganMarket]
+    info:
+      path: VeganMarket/Info.plist
+      properties:
+        CFBundleDisplayName: VeganMarket
+        API_BASE_URL: "$(API_BASE_URL)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false   # nur Standard-Verschlüsselung (HTTPS)
+        # App Transport Security bleibt auf dem Standard (nur HTTPS) – keine Ausnahmen eintragen
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.haasele.veganmarket
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -framework ComposeApp"
+    preBuildScripts:
+      - name: Kotlin-Framework bauen
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :composeApp:embedAndSignAppleFrameworkForXcode
