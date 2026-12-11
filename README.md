@@ -119,9 +119,23 @@ Mit Docker: `deploy/` (Dockerfile, docker-compose mit Caddy, `.env.example`) –
 `PORT, HOST, DB_URL, JWT_SECRET, ADMIN_EMAILS, ADMIN_INITIAL_PASSWORD, REPORT_THRESHOLD, CORS_ORIGINS, TRUST_PROXY, HSTS, WEB_DIR, DEV_MODE,
 OFF_DB, IMAGE_LOOKUP, VERIFY_*`. Plattformen: **Web** (fertig), **Desktop** (kompiliert), **Android** und **iOS**: siehe unten.
 
-## Android und iOS
-Noch nicht eingerichtet. Android braucht das Android-SDK (Lizenz muss akzeptiert werden) und ein `androidMain`-Source-Set (Activity, sicherer
-Token-Speicher, HTTPS-Basis-URL); iOS braucht einen Mac mit Xcode (Kotlin/Native-iOS lässt sich unter Linux nicht bauen) plus Keychain-Speicher.
+## Android
+Android wird automatisch mitgebaut, sobald ein Android-SDK gefunden wird (`ANDROID_HOME`/`ANDROID_SDK_ROOT` oder `sdk.dir` in `local.properties`);
+ohne SDK (z. B. im Docker-Build) wird Android übersprungen. SDK-Pakete: `platforms;android-35`, `build-tools;35.0.0`. `NO_ANDROID=1` schaltet es ab.
+```bash
+./gradlew :composeApp:assembleDebug        # Debug-APK; spricht den Server auf dem Entwicklungsrechner an (Emulator: http://10.0.2.2:8081)
+./gradlew :composeApp:assembleRelease -PapiBaseUrl=https://veganmarket.example.com   # Store-Build; bricht ohne HTTPS-Adresse ab
+# Signieren (Schlüssel nie im Repo): VM_KEYSTORE=/pfad/release.jks VM_KEYSTORE_PASSWORD=… VM_KEY_ALIAS=… VM_KEY_PASSWORD=…  (Play: besser `bundleRelease`)
+```
+`minSdk 26`, `targetSdk 35`, Paket `dev.haasele.veganmarket`. Das Anmelde-Token liegt verschlüsselt im Android Keystore, Backup/Geräte-Transfer sind aus,
+Klartext-HTTP ist nur in Debug-Builds und nur zu `10.0.2.2`/`localhost` erlaubt. Für den Play Store fehlen noch: eigener Signaturschlüssel, Store-Eintrag mit
+Datenschutzerklärung, ggf. R8-Verkleinerung (derzeit aus). **Nicht getestet:** Start auf einem Gerät/Emulator (hier steht kein Emulator zur Verfügung); gebaut,
+statisch geprüft (Manifest, Berechtigungen, Signatur) und mit Web/Desktop zusammen kompiliert wurde es.
+
+## iOS
+Noch nicht eingerichtet: Kotlin/Native-Builds für iOS laufen nur auf einem Mac mit Xcode. Nötig sind iOS-Ziele in `shared`/`composeApp`, ein `iosMain`-Source-Set
+(Keychain-Speicher für das Token, `ComposeUIViewController`) und ein Xcode-Projekt, das das Compose-Framework einbindet. Anmerkung zum App Store: In-App-Kontolöschung
+ist bereits vorhanden (Einstellungen → Konto löschen).
 
 ## Die Modi
 | Modus | Zeigt | Besonderheit |

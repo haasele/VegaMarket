@@ -25,6 +25,11 @@ Stand der Prüfung: gesamter Code (Server, Admin-Panel, Compose-App, Build). Die
 
 Bereits vorher in Ordnung: SQL-Zugriffe sind parametrisiert (Exposed, FTS-Suchbegriffe aus normalisierten Wörtern), Zugriffe auf Favoriten/Liste sind je Nutzer geprüft, Admin nur per Konfiguration, Admin-Oberfläche baut Inhalte per `textContent` (kein HTML aus Nutzertext), Meldende sind im Panel maskiert.
 
+## Android
+Release-APK geprüft: nicht debuggbar, nur `INTERNET`-Berechtigung, `usesCleartextTraffic=false`, `allowBackup=false` (inkl. Ausschluss aus Cloud-Backup/Geräte-Transfer),
+Server-Adresse fest per Build (nur HTTPS, sonst bricht der Release-Build ab), Token im Android Keystore (AES-256). Debug-Builds erlauben Klartext nur für `10.0.2.2`/`localhost`.
+Nicht getestet: Laufzeitverhalten auf einem Gerät; kein Zertifikats-Pinning (bewusst, Zertifikate werden automatisch erneuert); R8/Obfuskation aus.
+
 ## Restrisiken und bewusste Entscheidungen
 - **KI-Prüfung**: Eine gezielt präparierte Webseite kann ein Modell beeinflussen. Gegenmaßnahmen mindern das Risiko, schließen es nicht aus. Für sicherheitskritische Aussagen („nur vegan“) zusätzlich Siegel/Zutatenanalyse (Gegenprüfung ohne KI) und die Admin-Prüfung nutzen.
 - **E-Mail-Adressen sind unbestätigt** (kein Mailversand). Konten sind Wegwerf-fähig; Missbrauch wird nur durch die Limits gebremst. Für öffentlichen Betrieb E-Mail-Bestätigung und Passwort-Reset ergänzen.

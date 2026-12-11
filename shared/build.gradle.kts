@@ -1,12 +1,18 @@
+import com.android.build.api.dsl.LibraryExtension
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.kotlinSerialization)
 }
 
+val androidEnabled = gradle.extra["androidEnabled"] == true
+if (androidEnabled) apply(plugin = "com.android.library")
+
 kotlin {
     jvm()
+    if (androidEnabled) androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs { browser() }
@@ -18,5 +24,14 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+    }
+}
+
+if (androidEnabled) {
+    extensions.configure<LibraryExtension>("android") {
+        namespace = "dev.haasele.veganmarket.shared"
+        compileSdk = 35
+        defaultConfig { minSdk = 26 }
+        compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     }
 }

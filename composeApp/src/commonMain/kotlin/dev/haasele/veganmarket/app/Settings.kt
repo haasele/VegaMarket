@@ -30,7 +30,7 @@ import dev.haasele.veganmarket.shared.ViewMode
 fun SettingsScreen(model: AppModel) {
     val s = LocalStrings.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             TopAppBar(
                 title = { Text(s.settingsTitle, fontWeight = FontWeight.ExtraBold) },
                 navigationIcon = { IconButton(onClick = { model.showSettings = false }) { Icon(Lucide.ArrowLeft, s.close) } },
