@@ -171,7 +171,7 @@ internal fun ProductThumb(offer: Offer?, size: Dp, modifier: Modifier = Modifier
     val base = if (fill) modifier.fillMaxWidth().height(size) else modifier.size(size)
     Box(base.clip(shape).background(Brush.verticalGradient(listOf(tint, c.surfaceContainerLow))), contentAlignment = Alignment.Center) {
         Icon(if (offer != null) offerIcon(offer) else Lucide.Package, null, Modifier.size(size * 0.45f), tint = (if (offer != null) dietStyle(offer).content else c.onSecondaryContainer).copy(alpha = 0.55f))
-        val url = offer?.imageUrl
+        val url = offer?.imageUrl?.let(::absoluteImageUrl)
         if (url != null) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalPlatformContext.current).data(url).crossfade(true).build(),

@@ -46,3 +46,9 @@ Nicht getestet: Laufzeitverhalten auf einem Gerät; kein Zertifikats-Pinning (be
 4. Regelmäßige Sicherung der SQLite-Datei (`/data/veganmarket.db`); Katalog wöchentlich neu importieren (`:server:importOff`).
 5. Datenschutzerklärung und Impressum bereitstellen (Pflicht, vom Betreiber zu erstellen) und in den Store-Einträgen verlinken.
 6. Logs und Abhängigkeiten regelmäßig prüfen; Sicherheitslücken bitte vertraulich melden.
+
+## Bild-Upload (Admin)
+
+- Nur Admins (`POST /api/admin/products/{id}/images/upload`), Rohdaten im Body, max. 3 MB (Content-Length-Prüfung + gedeckeltes Lesen, auch bei chunked).
+- Das Format wird an den Dateianfangs-Bytes erkannt (PNG, JPEG, WebP, GIF); der vom Client gemeldete Typ zählt nicht. SVG wird bewusst abgelehnt (könnte Skripte enthalten).
+- Gespeichert wird inhaltsadressiert (SHA-256) in der Datenbank und unter `/media/<hash>` ausgeliefert: `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, unveränderlich gecacht. Beim Löschen des letzten Verweises wird die Datei entfernt.

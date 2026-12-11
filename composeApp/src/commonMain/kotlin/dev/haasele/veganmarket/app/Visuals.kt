@@ -12,6 +12,9 @@ import com.composables.icons.lucide.*
 import dev.haasele.veganmarket.shared.Diet
 import dev.haasele.veganmarket.shared.Offer
 
+/** Vom Admin hochgeladene Bilder liegen auf dem eigenen Server und kommen als relative Adresse ("/media/…"). */
+fun absoluteImageUrl(u: String): String = if (u.startsWith("/")) apiBaseUrl().trimEnd('/') + u else u
+
 /** Passendes Lucide-Motiv zu einem Angebot (Prospekte liefern keine freien Produktfotos, daher illustrativ). */
 fun offerIcon(o: Offer): ImageVector {
     val t = (o.title + " " + (o.category ?: "")).lowercase()

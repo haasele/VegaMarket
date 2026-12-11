@@ -7,6 +7,10 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.request.contentLength
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import io.ktor.server.response.respond
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
@@ -94,6 +98,15 @@ fun Route.adminRoutes(
 
         // ---- Bilder
         post("/products/{id}/images") { val id = call.pid(); val n = call.receive<NewImage>(); admin.addImage(id, n); call.done(id, "image-add", n.url) }
+        // Eigenes Bild hochladen: roher Bildinhalt im Body (PNG, JPEG, WebP, GIF; max. 3 MB)
+        post("/products/{id}/images/upload") {
+            val id = call.pid()
+            val declared = call.request.contentLength()
+            if (declared != null && declared > ProductAdmin.MAX_UPLOAD_BYTES) throw AdminException("image_too_large", 413)
+            val bytes = call.receiveChannel().readRemaining(ProductAdmin.MAX_UPLOAD_BYTES + 1L).readByteArray()
+            val url = admin.uploadImage(id, bytes, call.request.queryParameters["primary"] == "true")
+            call.done(id, "image-upload", url)
+        }
         post("/images/{imageId}/primary") {
             val iid = call.parameters["imageId"]?.toLongOrNull() ?: throw AdminException("invalid_id")
             val pid = admin.productOfImage(iid) ?: throw AdminException("not_found", 404)

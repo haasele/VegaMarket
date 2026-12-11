@@ -79,6 +79,14 @@ object ProductImages : Table("product_image") {
     override val primaryKey = PrimaryKey(id)
 }
 
+/** Vom Admin hochgeladene Bilder (Inhalt adressiert über SHA-256); in den Produktbildern als "/media/<hash>" referenziert. */
+object UploadedImages : Table("uploaded_image") {
+    val hash = varchar("hash", 64)
+    val contentType = varchar("content_type", 32)
+    val data = blob("data")
+    override val primaryKey = PrimaryKey(hash)
+}
+
 /** Preis-Historie: je Händler und Gültigkeitszeitraum ein Eintrag (Wiederholungen werden nicht doppelt gespeichert). */
 object ProductPrices : Table("product_price") {
     val id = long("id").autoIncrement()

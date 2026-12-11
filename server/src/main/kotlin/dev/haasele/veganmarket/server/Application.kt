@@ -36,6 +36,8 @@ import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.response.header
 import io.ktor.server.response.respondText
+import io.ktor.server.response.respondBytes
+import io.ktor.http.ContentType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -185,7 +187,8 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
         if (config.hsts) header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     }
     // Anfragen über 128 KB werden abgewiesen (die größten legitimen Bodys sind Zutatenlisten/Meldungen)
-    install(RequestBodyLimit) { bodyLimit { 128 * 1024 } }
+    // Nur der Bild-Upload der Admins darf größer sein; dort begrenzt die Route selbst auf 3 MB (Content-Length + gedeckeltes Lesen)
+    install(RequestBodyLimit) { bodyLimit { call -> if (call.request.local.uri.substringBefore('?').endsWith("/images/upload")) Long.MAX_VALUE else 128L * 1024 } }
     install(CORS) {
         config.corsOrigins.forEach { allowHost(it.removePrefix("http://").removePrefix("https://"), listOf("http", "https")) }
         allowHeader(HttpHeaders.ContentType)
@@ -238,7 +241,7 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
         // Admin-Oberfläche: statische Seite, die nur die Admin-API aufruft (Anmeldung wie sonst, Rechte prüft der Server)
         route("/admin") {
             intercept(ApplicationCallPipeline.Plugins) {
-                call.response.headers.append("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                call.response.headers.append("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
                 call.response.headers.append("Cache-Control", "no-store")
             }
             staticResources("/", "admin")
@@ -257,6 +260,17 @@ fun Application.module(config: ServerConfig, repo: OfferRepository, db: Db, stor
                 }
                 staticFiles("/", root) { default("index.html") }
             } else println("WARNUNG: WEB_DIR=$dir ist kein Verzeichnis – Web-App wird nicht ausgeliefert.")
+        }
+
+        // Hochgeladene Produktbilder (öffentlich, unveränderlich, kein Ausführen: nosniff + Sandbox-CSP)
+        admin?.let { adm ->
+            get("/media/{hash}") {
+                val m = adm.media(call.parameters["hash"].orEmpty()) ?: return@get call.respond(HttpStatusCode.NotFound)
+                call.response.header("Cache-Control", "public, max-age=31536000, immutable")
+                call.response.header("X-Content-Type-Options", "nosniff")
+                call.response.header("Content-Security-Policy", "default-src 'none'; sandbox")
+                call.respondBytes(m.second, ContentType.parse(m.first))
+            }
         }
 
         route("/api") {

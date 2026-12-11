@@ -206,7 +206,7 @@ private fun OffersScreen(model: AppModel) {
     val ctx = LocalPlatformContext.current
     LaunchedEffect(model.offers) {
         val loader = SingletonImageLoader.get(ctx)
-        model.offers.take(30).mapNotNull { it.imageUrl }.forEach { loader.enqueue(ImageRequest.Builder(ctx).data(it).build()) }
+        model.offers.take(30).mapNotNull { it.imageUrl }.forEach { loader.enqueue(ImageRequest.Builder(ctx).data(absoluteImageUrl(it)).build()) }
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(280.dp),
@@ -427,7 +427,7 @@ internal fun heroBrush(style: DietStyle): Brush {
 
 @Composable
 internal fun OfferImage(o: Offer, style: DietStyle) {
-    val url = o.imageUrl
+    val url = o.imageUrl?.let(::absoluteImageUrl)
     var loaded by remember(url) { mutableStateOf(false) }
     val show by animateFloatAsState(if (loaded) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec())
     val dark = MaterialTheme.colorScheme.surface.let { (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.5f }
@@ -453,7 +453,7 @@ internal fun OfferImage(o: Offer, style: DietStyle) {
             )
         }
         // Lizenz (CC-BY-SA) verlangt Quellenangabe
-        Text(
+        if (o.imageUrl?.startsWith("/") != true) Text(
             str.photoCredit, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 2.dp),

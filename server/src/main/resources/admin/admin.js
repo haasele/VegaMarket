@@ -22,6 +22,7 @@ const TX = {
     dismiss: 'Dismiss all', note: 'Note (optional)', allReports: 'Include products below the threshold', queueInfo: 'Products appear here when at least {n} different users reported them.',
     users: 'users', openProduct: 'Open product', when: 'When', admin: 'Admin', action: 'Action', product: 'Product', details: 'Details',
     verification: 'Verification', verified: 'Verified', unverified: 'Unverified', disputed: 'Disputed', rejected: 'Rejected', makeVerified: 'Verify', makeUnverified: 'Reset',
+    uploadImage: 'Upload image', uploadHint: 'Drop an image here or choose a file (PNG, JPEG, WebP, GIF · max 3 MB)', uploadPrimary: 'Use as primary image', uploading: 'Uploading…', goToImages: 'Go to images', rejectCurrent: 'Reject current image', replaceImage: 'Replace image', e_invalid_image: 'Not a valid image (PNG, JPEG, WebP or GIF)', e_image_too_large: 'Image too large (max 3 MB)', e_payload_too_large: 'Request too large',
     quoteFound: 'quote found', quoteMissing: 'quote NOT found', priceHint: 'Corrected prices are locked: the flyer will not overwrite them.',
     isNonFood: 'Non-food', unknown: 'Unclear', vegan: 'Vegan', vegetarian: 'Vegetarian', animal: 'Animal-based',
     r_WRONG_NAME: 'Wrong name/description', r_WRONG_CATEGORY: 'Wrong classification', r_WRONG_PRICE: 'Wrong price', r_WRONG_IMAGE: 'Wrong image',
@@ -47,6 +48,7 @@ const TX = {
     dismiss: 'Alle ablehnen', note: 'Notiz (optional)', allReports: 'Auch Produkte unter der Schwelle zeigen', queueInfo: 'Produkte erscheinen hier, sobald mindestens {n} verschiedene Nutzer sie gemeldet haben.',
     users: 'Nutzer', openProduct: 'Produkt öffnen', when: 'Wann', admin: 'Admin', action: 'Aktion', product: 'Produkt', details: 'Details',
     verification: 'Prüfung', verified: 'Geprüft', unverified: 'Ungeprüft', disputed: 'Strittig', rejected: 'Abgelehnt', makeVerified: 'Prüfen', makeUnverified: 'Zurücksetzen',
+    uploadImage: 'Bild hochladen', uploadHint: 'Bild hierher ziehen oder Datei wählen (PNG, JPEG, WebP, GIF · max. 3 MB)', uploadPrimary: 'Als Hauptbild verwenden', uploading: 'Lädt hoch…', goToImages: 'Zu den Bildern', rejectCurrent: 'Aktuelles Bild ablehnen', replaceImage: 'Bild ersetzen', e_invalid_image: 'Kein gültiges Bild (PNG, JPEG, WebP oder GIF)', e_image_too_large: 'Bild zu groß (max. 3 MB)', e_payload_too_large: 'Anfrage zu groß',
     quoteFound: 'Zitat gefunden', quoteMissing: 'Zitat NICHT gefunden', priceHint: 'Korrigierte Preise sind gesperrt: der Prospekt überschreibt sie nicht.',
     isNonFood: 'Non-Food', unknown: 'Unklar', vegan: 'Vegan', vegetarian: 'Vegetarisch', animal: 'Tierisch',
     r_WRONG_NAME: 'Name/Beschreibung falsch', r_WRONG_CATEGORY: 'Falsche Einstufung', r_WRONG_PRICE: 'Preis falsch', r_WRONG_IMAGE: 'Falsches Bild',
@@ -77,7 +79,7 @@ function h(tag, attrs, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   return el;
 }
-const safeSrc = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '';
+const safeSrc = u => (typeof u === 'string' && (u.startsWith('https://') || /^\/media\/[0-9a-f]{64}$/.test(u))) ? u : '';
 const euro = c => c == null ? '' : (c / 100).toFixed(2).replace('.', ',');
 function toCents(s) {
   const n = parseFloat(String(s).trim().replace(',', '.'));
@@ -106,6 +108,16 @@ async function call(method, path, body, opts = {}) {
   return r.status === 204 ? null : r.json();
 }
 const api = (method, path, body) => call(method, '/api/admin' + path, body);
+/** Eigenes Bild hochladen (roher Body, nicht JSON). Größe/Typ prüft der Server noch einmal. */
+async function uploadFile(productId, file, primary) {
+  if (!file) return null;
+  if (file.size > 3 * 1024 * 1024) throw new Error(t('e_image_too_large'));
+  const r = await fetch(`/api/admin/products/${productId}/images/upload?lang=${lang}&primary=${primary ? 'true' : 'false'}`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+  if (r.status === 401) { logout(); throw new Error(t('e_unauthorized')); }
+  if (!r.ok) { let e = null; try { e = await r.json(); } catch { /* leer */ } throw new Error((e && e.code && TX[lang]['e_' + e.code]) || (e && e.error) || ('HTTP ' + r.status)); }
+  return r.json();
+}
 const withLang = p => p + (p.includes('?') ? '&' : '?') + 'lang=' + lang;
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
 
@@ -223,6 +235,7 @@ function renderDrawer(d) {
   const reload = guard(async () => renderDrawer(await api('GET', withLang('/products/' + d.id))));
   const update = (method, path, body, okMsg) => guard(async () => { renderDrawer(await api(method, withLang(path), body)); toast(okMsg || t('saved')); });
   const primaryImg = (d.images.find(i => i.primary) || d.images[0] || {}).url;
+  const hasImgReport = d.reports.some(r => r.type === 'WRONG_IMAGE');
 
   // Stammdaten
   const f = { name: h('input', { type: 'text', value: d.name }), brand: h('input', { type: 'text', value: d.brand || '' }), ean: h('input', { type: 'text', value: d.ean || '' }), category: h('input', { type: 'text', value: d.category || '' }) };
@@ -252,7 +265,17 @@ function renderDrawer(d) {
 
   // Bilder
   const imgUrl = h('input', { type: 'text', placeholder: 'https://…' }); const imgPrimary = h('input', { type: 'checkbox' });
-  const imgs = h('section', { class: 'card' }, title('images', t('images')),
+  const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', class: 'hidden' });
+  const upPrimary = h('input', { type: 'checkbox', checked: !d.images.some(i => i.primary) });
+  const doUpload = guard(async file => { toast(t('uploading')); renderDrawer(await uploadFile(d.id, file, upPrimary.checked)); toast(t('saved')); });
+  fileIn.addEventListener('change', () => { const f = fileIn.files[0]; fileIn.value = ''; doUpload(f); });
+  const drop = h('div', { class: 'dropzone', tabindex: '0', role: 'button', 'aria-label': t('uploadImage'), onclick: () => fileIn.click(),
+    onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } },
+    ondragover: e => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
+    ondrop: e => { e.preventDefault(); drop.classList.remove('over'); doUpload(e.dataTransfer.files[0]); } },
+    icon('image-plus', 22), h('strong', {}, t('uploadImage')), h('span', { class: 'muted' }, t('uploadHint')), fileIn);
+  const imgs = h('section', { class: 'card', id: 'img-card' }, title('images', t('images')),
+    drop, h('label', { class: 'check' }, upPrimary, icon('star', 14), t('uploadPrimary')),
     d.images.length ? h('div', { class: 'imggrid' }, d.images.map(i => h('div', { class: 'imgcard' + (i.primary ? ' primary' : '') },
       thumb(i.url, 'big'),
       h('div', { class: 'badges' }, i.primary ? h('span', { class: 'badge verified' }, icon('star', 14), t('primary')) : null, verBadge(i.verification)),
@@ -328,7 +351,7 @@ function renderDrawer(d) {
     btn('sparkles', t('aiCheck'), { onclick: guard(async () => { toast(t('aiRunning')); renderDrawer(await api('POST', withLang(`/products/${d.id}/ai-verify`))); toast(t('saved')); }) }),
     btn('trash-2', t('del'), { class: 'danger', onclick: guard(async () => { if (!confirm(t('delConfirm'))) return; await api('DELETE', '/products/' + d.id); toast(t('saved')); closeDrawer(); }) }));
   showDrawer({ title: h('div', { class: 'ptitle' }, thumb(primaryImg, 'big'), h('div', {}, h('h2', {}, d.name), h('div', { class: 'badges' }, dietBadge(d.diet), verBadge(d.dietVerification), d.archived ? h('span', { class: 'badge archived' }, icon('archive', 14), t('fArchived')) : null))), actions,
-    body: h('div', { class: 'stackcards' }, reportsCard, basics, cls, ingCard, imgs, namesCard, pricesCard, evid, mergeCard) });
+    body: h('div', { class: 'stackcards' }, reportsCard, hasImgReport ? imgs : null, basics, cls, ingCard, hasImgReport ? null : imgs, namesCard, pricesCard, evid, mergeCard) });
 }
 
 // Eine Meldung mit Übernahme-Knöpfen
@@ -339,6 +362,12 @@ function reportLine(r, d) {
   const btns = [];
   if (d && r.suggestedDiet) btns.push(btn('leaf', t('applyDiet') + ': ' + dietName(r.suggestedDiet), { class: 'small', onclick: guard(async () => { renderDrawer(await api('PUT', withLang('/products/' + d.id), { diet: r.suggestedDiet })); toast(t('saved')); }) }));
   if (d && r.suggestedPriceCents != null && d.prices.length) btns.push(btn('euro', t('applyPrice') + ': ' + euro(r.suggestedPriceCents) + ' €', { class: 'small', onclick: guard(async () => { renderDrawer(await api('PUT', withLang('/prices/' + d.prices[0].id), { priceCents: r.suggestedPriceCents })); toast(t('saved')); }) }));
+  if (d && r.type === 'WRONG_IMAGE') {
+    const cur = d.images.find(i => i.primary && i.verification !== 'REJECTED') || d.images.find(i => i.verification !== 'REJECTED');
+    btns.push(btn('images', t('goToImages'), { class: 'small', onclick: () => { const c = document.getElementById('img-card'); c?.scrollIntoView({ behavior: 'smooth', block: 'start' }); c?.classList.add('flash'); setTimeout(() => c?.classList.remove('flash'), 1600); } }));
+    if (cur) btns.push(btn('shield-x', t('rejectCurrent'), { class: 'small', onclick: guard(async () => { renderDrawer(await api('POST', withLang(`/images/${cur.id}/verification`), { status: 'REJECTED' })); toast(t('saved')); }) }));
+    btns.push(btn('image-plus', t('replaceImage'), { class: 'small primary', onclick: () => { document.getElementById('img-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); document.querySelector('#img-card input[type=file]')?.click(); } }));
+  }
   return h('div', { class: 'report' },
     h('div', { class: 'rhead' }, h('span', { class: 'ricon' }, icon(IC.rep[r.type] || 'info', 16)), h('strong', {}, t('r_' + r.type)), h('span', { class: 'muted grow' }, r.reporter + ' · ' + fmtDate(r.createdAt))),
     sug.length ? h('div', { class: 'rsug' }, sug.join(' · ')) : null,

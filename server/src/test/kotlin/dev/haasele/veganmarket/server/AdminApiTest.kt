@@ -5,6 +5,7 @@ import dev.haasele.veganmarket.shared.*
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -135,5 +136,37 @@ class AdminApiTest {
         assertEquals(target, after.first { it.title == "Spaghetti" }.productId, "das Spaghetti-Angebot gehört jetzt zum Ziel-Produkt")
         assertTrue(e.client.get("/api/admin/audit") { bearerAuth(admin) }.body<List<AuditEntry>>().any { it.action == "merge" })
         assertTrue(e.client.get("/api/admin/products/$target/duplicates") { bearerAuth(admin) }.status == HttpStatusCode.OK)
+    }
+
+    private val PNG = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1)
+
+    @Test fun adminCanUploadOwnImageAndItIsServedSafely() = withApp { e ->
+        val admin = e.admin(); val user = e.client.register("normal@shop.de")
+        val pid = e.client.get("/api/admin/products?q=Haferdrink") { bearerAuth(admin) }.body<AdminProductList>().items.single().id
+        // Nur Admins dürfen hochladen
+        assertEquals(HttpStatusCode.Forbidden, e.client.post("/api/admin/products/$pid/images/upload") { bearerAuth(user); contentType(ContentType.Image.PNG); setBody(PNG) }.status)
+        assertEquals(HttpStatusCode.Unauthorized, e.client.post("/api/admin/products/$pid/images/upload") { contentType(ContentType.Image.PNG); setBody(PNG) }.status)
+        // Kein Bild (Text, SVG mit Skript) wird abgelehnt, egal was der Content-Type behauptet
+        for (bad in listOf("hello".toByteArray(), "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".toByteArray()))
+            assertEquals(HttpStatusCode.BadRequest, e.client.post("/api/admin/products/$pid/images/upload") { bearerAuth(admin); contentType(ContentType.Image.PNG); setBody(bad) }.status)
+        // Zu groß
+        val big = e.client.post("/api/admin/products/$pid/images/upload") { bearerAuth(admin); contentType(ContentType.Image.PNG); setBody(PNG + ByteArray(4 * 1024 * 1024)) }
+        assertEquals(HttpStatusCode.PayloadTooLarge, big.status, big.bodyAsText())
+        // Gültiges PNG
+        val d = e.client.post("/api/admin/products/$pid/images/upload?primary=true") { bearerAuth(admin); contentType(ContentType.Image.PNG); setBody(PNG) }.body<AdminProductDetail>()
+        val img = d.images.single { it.url.startsWith("/media/") }
+        assertTrue(img.primary)
+        val served = e.client.get(img.url)
+        assertEquals(HttpStatusCode.OK, served.status)
+        assertEquals("image/png", served.headers["Content-Type"])
+        assertEquals("nosniff", served.headers["X-Content-Type-Options"])
+        assertContentEquals(PNG, served.body<ByteArray>())
+        assertEquals(HttpStatusCode.NotFound, e.client.get("/media/" + "0".repeat(64)).status)
+        assertEquals(HttpStatusCode.NotFound, e.client.get("/media/..%2F..%2Fetc").status)
+        // Das Bild erscheint in den öffentlichen Angeboten
+        assertTrue(e.client.get("/api/offers").body<OffersResponse>().offers.any { it.imageUrl == img.url })
+        // Entfernen löscht auch die Datei
+        e.client.delete("/api/admin/images/${img.id}") { bearerAuth(admin) }
+        assertEquals(HttpStatusCode.NotFound, e.client.get(img.url).status)
     }
 }

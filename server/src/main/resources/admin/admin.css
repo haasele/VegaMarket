@@ -167,3 +167,10 @@ table.compact input, table.compact select { padding: 6px 8px; border-radius: 10p
 .card.attention { border-left: 4px solid var(--tertiary-c); }
 .muted.empty { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 40px 0; }
 .rcard > .reportlist { padding: 16px 20px; }
+
+.hidden { display: none; }
+.dropzone { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px; text-align: center; border: 2px dashed var(--outline); border-radius: 16px; background: var(--surface); cursor: pointer; transition: background .15s, border-color .15s; }
+.dropzone:hover, .dropzone:focus-visible, .dropzone.over { border-color: var(--primary); background: var(--primary-c); outline: none; }
+.dropzone .ic { color: var(--primary); }
+.card.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { box-shadow: 0 0 0 4px var(--primary); } 100% { box-shadow: 0 0 0 4px transparent; } }

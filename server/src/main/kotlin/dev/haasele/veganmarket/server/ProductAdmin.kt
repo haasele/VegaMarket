@@ -68,10 +68,26 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
             return e.take(1) + "***" + e.substring(at)
         }
         private val DATE = Regex("\\d{4}-\\d{2}-\\d{2}")
+        const val MAX_UPLOAD_BYTES = 3 * 1024 * 1024
+        private val MEDIA = Regex("/media/[0-9a-f]{64}")
         private fun checkHttps(url: String): String {
             val u = url.trim()
+            // Entweder eine https-Adresse oder ein bereits hochgeladenes Bild dieses Servers
+            if (MEDIA.matches(u)) { if (UploadedImages.selectAll().where { UploadedImages.hash eq u.removePrefix("/media/") }.empty()) throw AdminException("invalid_image_url"); return u }
             if (!u.startsWith("https://") || u.length > 1000 || u.any { it.isWhitespace() }) throw AdminException("invalid_image_url")
             return u
+        }
+
+        /** Erkennt das Bildformat an den ersten Bytes (nie dem vom Client gemeldeten Typ trauen). Kein SVG: könnte Skripte enthalten. */
+        fun sniffImageType(b: ByteArray): String? {
+            fun at(i: Int, vararg v: Int) = b.size > i + v.size && v.indices.all { (b[i + it].toInt() and 0xFF) == v[it] }
+            return when {
+                at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> "image/png"
+                at(0, 0xFF, 0xD8, 0xFF) -> "image/jpeg"
+                at(0, 0x47, 0x49, 0x46, 0x38) -> "image/gif"
+                at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp"
+                else -> null
+            }
         }
         private fun checkDate(d: String): String {
             if (!DATE.matches(d)) throw AdminException("invalid_date")
@@ -436,6 +452,23 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
         }
     }
 
+    /** Eigenes Bild hochladen: Bytes prüfen, speichern (inhaltsadressiert) und als verifiziertes Produktbild anlegen. */
+    fun uploadImage(pid: Long, bytes: ByteArray, primary: Boolean) = transaction {
+        if (ProductTable.selectAll().where { ProductTable.id eq pid }.empty()) throw AdminException("not_found", 404)
+        if (bytes.size > MAX_UPLOAD_BYTES) throw AdminException("image_too_large", 413)
+        val type = sniffImageType(bytes) ?: throw AdminException("invalid_image")
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        if (UploadedImages.selectAll().where { UploadedImages.hash eq hash }.empty())
+            UploadedImages.insert { it[UploadedImages.hash] = hash; it[contentType] = type; it[data] = org.jetbrains.exposed.sql.statements.api.ExposedBlob(bytes) }
+        addImageTx(pid, "/media/$hash", primary, Verification.VERIFIED)
+        "/media/$hash"
+    }
+
+    /** Ausgelieferte Bilddatei (Inhaltstyp, Bytes) zu einem Hash. */
+    fun media(hash: String): Pair<String, ByteArray>? = if (!Regex("[0-9a-f]{64}").matches(hash)) null else transaction {
+        UploadedImages.selectAll().where { UploadedImages.hash eq hash }.singleOrNull()?.let { it[UploadedImages.contentType] to it[UploadedImages.data].bytes }
+    }
+
     fun addImage(pid: Long, n: NewImage) = transaction {
         if (ProductTable.selectAll().where { ProductTable.id eq pid }.empty()) throw AdminException("not_found", 404)
         addImageTx(pid, n.url, n.primary, n.verification)
@@ -460,7 +493,13 @@ class ProductAdmin(private val store: ProductStore, val reportThreshold: Int = R
     /** Eigene (Admin-)Bilder werden gelöscht; Bilder aus Prospekt/Katalog nur abgelehnt, sonst kämen sie beim nächsten Import zurück. */
     fun removeImage(imageId: Long): String = transaction {
         val r = imgRow(imageId)
-        if (r[ProductImages.origin] == "admin") { ProductImages.deleteWhere { id eq imageId }; "deleted" }
+        if (r[ProductImages.origin] == "admin") {
+            ProductImages.deleteWhere { id eq imageId }
+            val u = r[ProductImages.url]
+            // Hochgeladene Datei löschen, wenn kein Produkt sie mehr nutzt
+            if (u.startsWith("/media/") && ProductImages.selectAll().where { ProductImages.url eq u }.empty()) UploadedImages.deleteWhere { hash eq u.removePrefix("/media/") }
+            "deleted"
+        }
         else { ProductImages.update({ ProductImages.id eq imageId }) { it[verification] = Verification.REJECTED.name; it[ProductImages.primary] = false }; "rejected" }
     }
 
